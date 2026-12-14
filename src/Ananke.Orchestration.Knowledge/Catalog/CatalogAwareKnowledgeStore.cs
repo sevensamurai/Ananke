@@ -12,12 +12,25 @@ namespace Ananke.Orchestration.Knowledge.Catalog;
 /// For each source group, representative text is sent to an optional
 /// <see cref="CatalogKeywordExtractor"/> to produce keywords, a category, and a summary.
 /// A <see cref="CatalogEntry"/> is then upserted into the catalog with the current timestamp.
+/// When the inner store lists, the entry's <see cref="CatalogEntry.ChunkCount"/> is the source's chunks the store holds,
+/// and an upsert that writes only some of them keeps an existing entry's summary, keywords and category without calling
+/// the extractor; an entry with none of them gets them from the extractor. A delete that leaves chunks of a source sets
+/// its count to those left. A source some of whose chunks <see cref="Documents.DocumentProcessor"/> wrote (they carry
+/// <see cref="Documents.DocumentHeaderOptions.DocumentChunkKey"/>), in the store or in the upsert, has its entry built
+/// and counted from those chunks alone: a document of the host's own upserted under it (a note) leaves the entry as it
+/// is, and a delete that leaves only such documents removes it. Over a store that can't list, only the upsert shows it.
+/// An upsert whose chunks name no <c>superseded_by</c> keeps the entry's mark while a chunk of the source the store
+/// still holds names it; else the entry stays superseded only while another document still lists the source in its
+/// <see cref="CatalogEntry.Replaces"/>, and then by that one.
+/// A re-index that writes no chunk again but changes their header metadata (<see cref="UpdateMetadataAsync"/>) brings the
+/// entry's date, superseding, replaced sources and header fields up to date as an upsert would.
 /// </para>
 /// <para>
 /// On <see cref="DeleteAsync"/>: if the filter targets a specific <c>source</c>, or several through
 /// <see cref="KnowledgeFilter.AnyOf"/>, the corresponding catalog entries are removed. When another key narrows the
 /// delete (a <c>page</c> as well as a <c>source</c>), a source's entry stays while chunks of it remain, and goes with
-/// its last chunk; over an inner store that is not an <see cref="IListableKnowledgeStore"/>, or wraps one that can't
+/// its last chunk; an entry that stays keeps what supersedes it only while a chunk left carries <c>superseded_by</c>
+/// naming it or another document still lists the source in its <see cref="CatalogEntry.Replaces"/>; over an inner store that is not an <see cref="IListableKnowledgeStore"/>, or wraps one that can't
 /// list, the entries of every source the filter names are removed. When a superseded source is deleted while a newer
 /// document still lists it in its <see cref="CatalogEntry.Replaces"/>, an empty entry keeps it superseded by that one,
 /// so deleting a document before indexing it again doesn't lose the mark. A deleted document's own
@@ -57,6 +70,9 @@ public sealed class CatalogAwareKnowledgeStore : IListableKnowledgeStore
 #pragma warning disable ANNKEEXP004 // the metadata keys DocumentHeaderOptions writes a document's date and superseding under
     private const string EffectiveAtKey = Documents.DocumentHeaderOptions.EffectiveAtKey;
     private const string SupersededByKey = Documents.DocumentHeaderOptions.SupersededByKey;
+    private const string DocumentChunkKey = Documents.DocumentHeaderOptions.DocumentChunkKey;
+    private const string ReplacesSourcesKey = Documents.DocumentHeaderOptions.ReplacesSourcesKey;
+    private const string HeaderFieldsKey = Documents.DocumentHeaderOptions.HeaderFieldsKey;
 #pragma warning restore ANNKEEXP004
 
     /// <summary>
@@ -238,20 +254,43 @@ public sealed class CatalogAwareKnowledgeStore : IListableKnowledgeStore
         foreach (var group in groups)
         {
             var source = group.Key;
-            var chunks = group.ToList();
-
-            // Build representative text from the first few chunks for enrichment
-            var representativeText = string.Join("\n\n",
-                chunks.Take(3).Select(d => d.Text));
-
-            CatalogEnrichment? enrichment = null;
-            if (_extractor is not null)
-                enrichment = await _extractor.ExtractAsync(representativeText, ct);
-
-            // A document's own header says what supersedes it; failing that, a newer document may already have said so,
-            // and that mark stays when this one is indexed again.
             var existing = await _catalog.GetAsync(source, ct);
+
+            // Over a store that lists, the source is counted from the store: a re-index may write only the chunks that
+            // changed. When a source indexed before had only some written, the entry keeps the summary of the whole
+            // document rather than one of those chunks alone, unless it has none to keep and there is an extractor.
+            // A source with chunks DocumentProcessor wrote is built and counted from those alone, so a document of the
+            // host's own stored under it leaves the entry as it is.
+            var stored = await _inner.TryListAsync(new KnowledgeFilter { ["source"] = source }, int.MaxValue, ct).ConfigureAwait(false);
+            var processed = group.Any(IsProcessed) || stored?.Any(IsProcessed) == true;
+            var chunks = group.Where(d => !processed || IsProcessed(d)).ToList();
+            if (chunks.Count == 0)
+                continue;
+            if (processed)
+                stored = stored?.Where(IsProcessed).ToList();
+            var written = chunks.Select(c => c.Id).ToHashSet(StringComparer.Ordinal);
+            var partial = existing is not null
+                && stored is not null
+                && stored.Any(c => !written.Contains(c.Id))
+                && (_extractor is null || existing.Summary.Length > 0 || existing.Keywords.Count > 0 || existing.Category.Length > 0);
+
+            var enrichment = partial
+                ? new CatalogEnrichment { Keywords = existing!.Keywords, Category = existing.Category, Summary = existing.Summary }
+                : _extractor is null
+                    ? null
+                    : await _extractor.ExtractAsync(string.Join("\n\n", chunks.Take(3).Select(d => d.Text)), ct);
+
+            // A document's own header says what supersedes it; failing that, a mark the entry has stays while a chunk of
+            // the source the upsert didn't write still names it, or a newer document still lists the source in its
+            // Replaces, so one its own earlier header left goes with the header.
             var replaces = Replaces(chunks);
+            var supersededBy = chunks.Select(c => c.Metadata.TryGetValue(SupersededByKey, out var by) ? by : null)
+                .FirstOrDefault(by => !string.IsNullOrEmpty(by))
+                ?? (existing?.SupersededBy is { Length: > 0 } marked
+                    ? stored?.Any(c => c.Metadata.GetValueOrDefault(SupersededByKey) == marked) == true
+                        ? marked
+                        : await ReplacedByAsync(source, preferred: marked, except: null, ct).ConfigureAwait(false)
+                    : null);
             var entry = new CatalogEntry
             {
                 Source = source,
@@ -260,11 +299,10 @@ public sealed class CatalogAwareKnowledgeStore : IListableKnowledgeStore
                 Category = enrichment?.Category ?? string.Empty,
                 IndexedAt = _timeProvider.GetUtcNow(),
                 EffectiveAt = EffectiveAt(chunks),
-                SupersededBy = chunks.Select(c => c.Metadata.TryGetValue(SupersededByKey, out var by) ? by : null)
-                    .FirstOrDefault(by => !string.IsNullOrEmpty(by)) ?? existing?.SupersededBy,
+                SupersededBy = supersededBy,
                 Replaces = replaces,
                 Fields = HeaderFields(chunks),
-                ChunkCount = chunks.Count
+                ChunkCount = stored?.Count ?? chunks.Count
             };
 
             await _catalog.IndexAsync(entry, ct);
@@ -303,24 +341,32 @@ public sealed class CatalogAwareKnowledgeStore : IListableKnowledgeStore
     /// <summary>The header fields ingestion kept, named by the first chunk's <c>header_fields</c> metadata (a JSON array).</summary>
     private static IReadOnlyDictionary<string, string> HeaderFields(IReadOnlyList<KnowledgeDocument> chunks)
     {
-        var first = chunks.FirstOrDefault(c => c.Metadata.ContainsKey("header_fields"));
+        var first = chunks.FirstOrDefault(c => c.Metadata.ContainsKey(HeaderFieldsKey));
         if (first is null)
             return new Dictionary<string, string>();
+        return HeaderFieldNames(first.Metadata).Where(first.Metadata.ContainsKey)
+            .ToDictionary(n => n, n => first.Metadata[n], StringComparer.Ordinal);
+    }
+
+    /// <summary>The header field names in <c>header_fields</c> (a JSON array); none when it is missing or not one.</summary>
+    private static string[] HeaderFieldNames(IReadOnlyDictionary<string, string> metadata)
+    {
+        if (!metadata.TryGetValue(HeaderFieldsKey, out var json))
+            return [];
         try
         {
-            var names = System.Text.Json.JsonSerializer.Deserialize<string[]>(first.Metadata["header_fields"]) ?? [];
-            return names.Where(first.Metadata.ContainsKey).ToDictionary(n => n, n => first.Metadata[n], StringComparer.Ordinal);
+            return System.Text.Json.JsonSerializer.Deserialize<string[]>(json) ?? [];
         }
         catch (System.Text.Json.JsonException)
         {
-            return new Dictionary<string, string>();
+            return [];
         }
     }
 
     /// <summary>The sources a document replaces, from its chunks' <c>replaces_sources</c> metadata (a JSON array).</summary>
     private static IReadOnlyList<string> Replaces(IEnumerable<KnowledgeDocument> chunks)
     {
-        var json = chunks.Select(c => c.Metadata.TryGetValue("replaces_sources", out var value) ? value : null).FirstOrDefault(v => v is not null);
+        var json = chunks.Select(c => c.Metadata.TryGetValue(ReplacesSourcesKey, out var value) ? value : null).FirstOrDefault(v => v is not null);
         if (json is null)
             return [];
         try
@@ -337,27 +383,78 @@ public sealed class CatalogAwareKnowledgeStore : IListableKnowledgeStore
     public async Task DeleteAsync(KnowledgeFilter filter, CancellationToken ct = default)
     {
         KnowledgeFilter.ThrowIfEmptyForDelete(filter);
-        await _inner.DeleteAsync(filter, ct);
 
         // A filter that targets sources removes their catalog entries, but one that another key narrows only those of
-        // sources it took the last chunk of.
+        // sources it took the last chunk of. A source that had chunks DocumentProcessor wrote before the delete counts
+        // only those, so its entry goes with the last of them even while other documents stored under it stay.
 #pragma warning disable ANNKEEXP004 // reads the experimental AnyOf
         var narrowed = filter.Keys.Any(k => k != "source") || filter.AnyOf.Keys.Any(k => k != "source");
 #pragma warning restore ANNKEEXP004
-        foreach (var source in filter.ValuesOf("source") ?? [])
+        var sources = filter.ValuesOf("source") ?? [];
+        var processed = new HashSet<string>(StringComparer.Ordinal);
+        if (narrowed)
         {
-            if (narrowed && await HasChunksAsync(source, ct).ConfigureAwait(false))
+            foreach (var source in sources)
+            {
+                if (await _inner.TryListAsync(
+                        new KnowledgeFilter { ["source"] = source, [DocumentChunkKey] = "true" }, limit: 1, ct).ConfigureAwait(false) is { Count: > 0 })
+                    processed.Add(source);
+            }
+        }
+
+        await _inner.DeleteAsync(filter, ct);
+
+        foreach (var source in sources)
+        {
+            if (narrowed && await CountChunksAsync(source, processed.Contains(source), ct).ConfigureAwait(false) is > 0 and var left)
+            {
+                await RecheckMarkAsync(source, left, ct).ConfigureAwait(false);
                 continue;
+            }
             await RemoveEntryAsync(source, ct);
         }
     }
 
     /// <summary>
-    /// Whether the inner store still holds a chunk of <paramref name="source"/>; <see langword="false"/> when it can't
-    /// list.
+    /// How many chunks of <paramref name="source"/> the inner store still holds after a delete; 0 when it can't list.
+    /// When the source had chunks carrying <see cref="Documents.DocumentHeaderOptions.DocumentChunkKey"/> before the
+    /// delete (<paramref name="hadProcessed"/>), or a chunk left carries it, only chunks DocumentProcessor wrote are counted.
     /// </summary>
-    private async Task<bool> HasChunksAsync(string source, CancellationToken ct) =>
-        await _inner.TryListAsync(new KnowledgeFilter { ["source"] = source }, limit: 1, ct).ConfigureAwait(false) is { Count: > 0 };
+    private async Task<int> CountChunksAsync(string source, bool hadProcessed, CancellationToken ct)
+    {
+        if (await _inner.TryListAsync(new KnowledgeFilter { ["source"] = source }, int.MaxValue, ct).ConfigureAwait(false) is not { } left)
+            return 0;
+        var processed = hadProcessed || left.Any(IsProcessed);
+        return processed ? left.Count(IsProcessed) : left.Count;
+    }
+
+    /// <summary>Whether DocumentProcessor wrote the chunk: it carries <see cref="Documents.DocumentHeaderOptions.DocumentChunkKey"/>.</summary>
+    private static bool IsProcessed(KnowledgeDocument document) => IsProcessed(document.Metadata);
+
+    private static bool IsProcessed(KnowledgeChunk chunk) => IsProcessed(chunk.Metadata);
+
+    private static bool IsProcessed(IReadOnlyDictionary<string, string> metadata) =>
+        metadata.GetValueOrDefault(DocumentChunkKey) == "true";
+
+    /// <summary>
+    /// After a delete that left <paramref name="left"/> chunks of <paramref name="source"/>: its entry counts them, and
+    /// stays marked superseded only while a chunk left carries <c>superseded_by</c> naming what supersedes it, or another
+    /// document still lists the source in its <see cref="CatalogEntry.Replaces"/> (<see cref="ReplacedByAsync"/>).
+    /// </summary>
+    private async Task RecheckMarkAsync(string source, int left, CancellationToken ct)
+    {
+        if (await _catalog.GetAsync(source, ct).ConfigureAwait(false) is not { } entry)
+            return;
+
+        var supersededBy = entry.SupersededBy;
+        if (supersededBy is { Length: > 0 } marked
+            && await _inner.TryListAsync(
+                new KnowledgeFilter { ["source"] = source, [SupersededByKey] = marked }, limit: 1, ct).ConfigureAwait(false) is { Count: 0 })
+            supersededBy = await ReplacedByAsync(source, preferred: marked, except: null, ct).ConfigureAwait(false);
+
+        if (supersededBy != entry.SupersededBy || left != entry.ChunkCount)
+            await _catalog.IndexAsync(entry with { SupersededBy = supersededBy, ChunkCount = left }, ct).ConfigureAwait(false);
+    }
 
     /// <summary>
     /// Removes a source's catalog entry. A superseded source keeps a mark on an empty entry while a newer document still
@@ -437,16 +534,78 @@ public sealed class CatalogAwareKnowledgeStore : IListableKnowledgeStore
         _inner.ListThroughAsync(filter, limit, order, ct);
 
     /// <inheritdoc />
-    /// <remarks>Through the inner store; the catalog is left as it is.</remarks>
-    public Task UpdateMetadataAsync(KnowledgeChunk listed, IReadOnlyDictionary<string, string> metadata, CancellationToken ct = default) =>
-        _inner.UpdateMetadataThroughAsync(listed, metadata, ct);
+    /// <remarks>
+    /// Through the inner store. When the chunk is one <see cref="Documents.DocumentProcessor"/> wrote and its header
+    /// metadata changes (a document indexed again with the same text and a new date, <c>superseded_by</c>,
+    /// <c>replaces_sources</c> or header fields), its source's entry takes them as an upsert would: its
+    /// <see cref="CatalogEntry.EffectiveAt"/>, <see cref="CatalogEntry.SupersededBy"/> (when the chunk names none, the
+    /// mark another chunk of the source still names, else the document that still lists the source in its
+    /// <see cref="CatalogEntry.Replaces"/>, else none), <see cref="CatalogEntry.Replaces"/> and
+    /// <see cref="CatalogEntry.Fields"/>, the sources it replaces marked
+    /// superseded by it and those it no longer replaces cleared. Only an entry the source already has is updated, and
+    /// only while the chunk is stored with this metadata. Anything else leaves the catalog as it is.
+    /// </remarks>
+    public async Task UpdateMetadataAsync(KnowledgeChunk listed, IReadOnlyDictionary<string, string> metadata, CancellationToken ct = default)
+    {
+        await _inner.UpdateMetadataThroughAsync(listed, metadata, ct).ConfigureAwait(false);
+        if (!IsProcessed(metadata) || metadata.GetValueOrDefault("source") is not { } source
+            || !HeaderChanged(listed.Metadata, metadata)
+            || await _catalog.GetAsync(source, ct).ConfigureAwait(false) is not { } existing)
+            return;
+
+        // The inner update is skipped when the chunk was written again or deleted since it was listed: the entry then
+        // follows what is stored, not this metadata.
+        if (await _inner.TryListAsync(new KnowledgeFilter { ["source"] = source, ["id"] = listed.Id }, limit: 1, ct).ConfigureAwait(false)
+                is not [var stored] || HeaderChanged(stored.Metadata, metadata))
+            return;
+
+        KnowledgeDocument[] chunk = [new KnowledgeDocument { Id = listed.Id, Text = listed.Text, Metadata = metadata }];
+        var replaces = Replaces(chunk);
+        var fields = HeaderFields(chunk);
+        var entry = existing with
+        {
+            EffectiveAt = EffectiveAt(chunk),
+            SupersededBy = metadata.GetValueOrDefault(SupersededByKey) is { Length: > 0 } by
+                ? by
+                : existing.SupersededBy is { Length: > 0 } marked
+                    ? await _inner.TryListAsync(
+                            new KnowledgeFilter { ["source"] = source, [DocumentChunkKey] = "true", [SupersededByKey] = marked },
+                            limit: 1, ct).ConfigureAwait(false) is { Count: > 0 }
+                        ? marked
+                        : await ReplacedByAsync(source, preferred: marked, except: null, ct).ConfigureAwait(false)
+                    : null,
+            Replaces = replaces,
+            Fields = fields,
+        };
+        if (entry.EffectiveAt == existing.EffectiveAt && entry.SupersededBy == existing.SupersededBy
+            && replaces.SequenceEqual(existing.Replaces, StringComparer.Ordinal)
+            && fields.Count == existing.Fields.Count && fields.All(f => existing.Fields.GetValueOrDefault(f.Key) == f.Value))
+            return;
+
+        await _catalog.IndexAsync(entry, ct).ConfigureAwait(false);
+        await MarkReplacedAsync(source, replaces, ct).ConfigureAwait(false);
+        await ClearMarksAsync(source, [.. existing.Replaces.Except(replaces, StringComparer.Ordinal)], ct).ConfigureAwait(false);
+    }
 #pragma warning restore ANNKEEXP004
 
-    /// <summary>The document's own date, from its chunks' <c>effective_at</c> metadata, when it is there and parses.</summary>
+    /// <summary>
+    /// Whether the metadata a catalog entry is built from differs between <paramref name="before"/> and
+    /// <paramref name="after"/>: the date, <c>superseded_by</c>, <c>replaces_sources</c>, <c>header_fields</c> or a field
+    /// either names.
+    /// </summary>
+    private static bool HeaderChanged(IReadOnlyDictionary<string, string> before, IReadOnlyDictionary<string, string> after)
+    {
+        string[] keys = [EffectiveAtKey, SupersededByKey, ReplacesSourcesKey, HeaderFieldsKey, .. HeaderFieldNames(before), .. HeaderFieldNames(after)];
+        return keys.Any(k => before.GetValueOrDefault(k) != after.GetValueOrDefault(k));
+    }
+
+    /// <summary>
+    /// The document's own date, from the first of its chunks with a non-empty <c>effective_at</c>, when that is a date as
+    /// <see cref="KnowledgeDateOrder.ReadDate"/> reads one.
+    /// </summary>
+#pragma warning disable ANNKEEXP004 // reads dates as the experimental listing does
     private static DateTimeOffset? EffectiveAt(IEnumerable<KnowledgeDocument> chunks) =>
-        chunks.Select(c => c.Metadata.TryGetValue(EffectiveAtKey, out var value) ? value : null)
-            .FirstOrDefault(v => v is not null) is { } text
-        && DateTimeOffset.TryParse(text, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out var date)
-            ? date
-            : null;
+        KnowledgeDateOrder.ReadDate(chunks.Select(c => c.Metadata.TryGetValue(EffectiveAtKey, out var value) ? value : null)
+            .FirstOrDefault(v => !string.IsNullOrEmpty(v)));
+#pragma warning restore ANNKEEXP004
 }

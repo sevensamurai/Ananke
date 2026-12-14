@@ -62,12 +62,15 @@ public sealed class DocumentProcessor
     /// <summary>
     /// A step run after a document's chunks are stored, that replaces its records with those read from it, if any.
     /// It is given the header's fields, so a record can take the document's date. Several steps, one per record type,
-    /// go in a <see cref="CompositeDocumentRecords"/>. The records need a store of their own: each indexing deletes
-    /// every chunk of the source in the processor's store, records included.
+    /// go in a <see cref="CompositeDocumentRecords"/>. The records need a store of their own: in the processor's, a search
+    /// would find them among the passages, and a <see cref="Catalog.CatalogAwareKnowledgeStore"/> would take them for the
+    /// document's chunks.
     /// </summary>
     /// <exception cref="ArgumentException">
     /// The step writes to the processor's store (<see cref="IDocumentRecords.WritesTo"/>), directly or through a
-    /// <see cref="Linking.LinkedKnowledgeStore"/> or <see cref="Catalog.CatalogAwareKnowledgeStore"/> on either side.
+    /// <see cref="Linking.LinkedKnowledgeStore"/>, <see cref="Catalog.CatalogAwareKnowledgeStore"/> or
+    /// <see cref="IKnowledgeStoreDecorator"/> on either side, unless the decorators' scopes give one key different values
+    /// (stores scoped to different entities).
     /// </exception>
     [Experimental(ExperimentalApis.KnowledgeBase, Message = ExperimentalApis.KnowledgeBaseMessage, UrlFormat = ExperimentalApis.UrlFormat)]
     public IDocumentRecords? Records
@@ -76,11 +79,15 @@ public sealed class DocumentProcessor
         init
         {
             var own = CompositeDocumentRecords.Decorated(_store);
-            if (value?.WritesTo.Any(store => ReferenceEquals(CompositeDocumentRecords.Decorated(store), own)) == true)
-                throw new ArgumentException(
-                    $"The records step ({value.GetType().Name.Split('`')[0]}) writes to the processor's own store ({own.GetType().Name}), "
-                    + "where each indexing deletes every chunk of the source, its records included: "
-                    + "give the records a store of their own.", nameof(Records));
+            foreach (var store in value?.WritesTo.Select(CompositeDocumentRecords.Decorated) ?? [])
+            {
+                if (CompositeDocumentRecords.SameRecords(store, own))
+                    throw new ArgumentException(
+                        $"The records step ({value!.GetType().Name.Split('`')[0]}) writes to the processor's own store ({CompositeDocumentRecords.Describe(own, store)}), "
+                        + "where a search would find them among the passages and a catalog would take them for the document's chunks: "
+                        + "give the records a store of their own.", nameof(Records));
+            }
+
             field = value;
         }
     }
@@ -120,8 +127,9 @@ public sealed class DocumentProcessor
 
     /// <summary>
     /// Fetches the document from <paramref name="uri"/>, extracts text, chunks, embeds,
-    /// and stores it in the knowledge store. Existing chunks for the same source URI are
-    /// replaced (delete + upsert) to ensure clean re-indexing.
+    /// and stores it in the knowledge store. The chunks the source URI was given when it was last indexed are
+    /// replaced, those whose text is unchanged kept as they are; anything else stored under it stays (see the stream
+    /// overload).
     /// </summary>
     /// <param name="uri">The URL of the document to process.</param>
     /// <param name="description">
@@ -178,7 +186,16 @@ public sealed class DocumentProcessor
     /// <summary>
     /// Processes a document from a stream — extracts text, chunks, embeds, and stores it.
     /// Use this overload for local files, in-memory buffers, or any non-HTTP source.
-    /// Existing chunks for the same <paramref name="sourceId"/> are replaced.
+    /// A chunk's id is <c>{source}:chunk:{hash}</c>, the hash taken from its text before the header line, with case,
+    /// punctuation and spacing left out, so an edit elsewhere in the document leaves it as it is. The chunks
+    /// <paramref name="sourceId"/> was given when it was last indexed are replaced: every chunk carries
+    /// <see cref="DocumentHeaderOptions.DocumentChunkKey"/>, and only chunks of the source carrying it are deleted, so
+    /// anything else stored under the source stays. On a store that lists (<see cref="IListableKnowledgeStore"/>), a
+    /// chunk whose id and text are unchanged is not written again, and keeps the metadata keys something else gave it
+    /// (<see cref="IListableKnowledgeStore.UpdateMetadataAsync"/>) while those the processor writes are brought up to
+    /// date; chunks written before they carried the marker (ids <c>{source}:chunk:{number}</c>) are deleted too. On one
+    /// that doesn't list, every chunk of the source is deleted and written again, and those written before the marker
+    /// stay.
     /// </summary>
     /// <param name="data">The document content stream.</param>
     /// <param name="fileExtension">The file extension including the leading dot (e.g. <c>".pdf"</c>, <c>".md"</c>).</param>
@@ -244,16 +261,15 @@ public sealed class DocumentProcessor
 
         _logger.LogDebug("Chunked '{SourceId}' into {ChunkCount} chunk(s)", sourceId, chunks.Count);
 
-        // 5. Delete existing chunks for this source (clean re-index)
-        await _store.DeleteAsync(new KnowledgeFilter { ["source"] = sourceId }, ct);
-
-        // 6. Build documents with metadata, and the header's fields when the host asked for them
+        // 5. Build documents with metadata, and the header's fields when the host asked for them
+        var ids = ChunkIds(sourceId, chunks);
         var documents = chunks.Select((c, i) =>
         {
             var metadata = new Dictionary<string, string>(c.Metadata) { ["source"] = sourceId };
             foreach (var (key, value) in headerFields)
                 metadata.TryAdd(key, value);
 #pragma warning disable ANNKEEXP004 // LinkPatterns and the header keys are experimental; using them here is the processor's own business.
+            metadata[DocumentHeaderOptions.DocumentChunkKey] = "true";
             if (kept.Count > 0)
                 metadata[DocumentHeaderOptions.HeaderFieldsKey] = System.Text.Json.JsonSerializer.Serialize(kept);
             if (LinkPatterns is { Count: > 0 } patterns)
@@ -274,25 +290,30 @@ public sealed class DocumentProcessor
                     metadata.TryAdd(key, value);
             }
 
+#pragma warning disable ANNKEEXP004 // the header keys are experimental; writing them is the processor's own business.
+            metadata[DocumentHeaderOptions.ProcessorKeysKey] = System.Text.Json.JsonSerializer.Serialize(
+                metadata.Keys.Order(StringComparer.Ordinal));
+#pragma warning restore ANNKEEXP004
+
             return new KnowledgeDocument
             {
-                Id = $"{sourceId}:chunk:{i}",
+                Id = ids[i],
                 Text = prefix is null ? c.Text : $"{prefix}\n{c.Text}",
                 Metadata = metadata
             };
         }).ToList();
 
-        // 7. Upsert
-        await _store.UpsertAsync(documents, ct);
+        // 6. Write what changed since the source was last indexed, and delete its chunks no longer in the document
+        var written = await WriteAsync(sourceId, documents, ct);
 
-        // 8. Records, when the host asked for them: after the chunks, from the same document and header.
+        // 7. Records, when the host asked for them: after the chunks, from the same document and header.
 #pragma warning disable ANNKEEXP004 // Records is experimental; calling it here is the processor's own business.
         var records = Records is null ? (Stored: 0, Refused: 0) : await Records.ExtractAsync(sourceId, extracted, headerFields, ct);
 #pragma warning restore ANNKEEXP004
 
         _logger.LogInformation(
-            "Processed '{SourceId}': {SectionCount} sections, {ChunkCount} chunks stored, {RecordCount} records stored, {RecordsRefused} refused",
-            sourceId, extracted.Sections.Count, documents.Count, records.Stored, records.Refused);
+            "Processed '{SourceId}': {SectionCount} sections, {ChunkCount} chunks stored ({WrittenCount} written), {RecordCount} records stored, {RecordsRefused} refused",
+            sourceId, extracted.Sections.Count, documents.Count, written, records.Stored, records.Refused);
 
         return new ProcessingResult(
             Sections: extracted.Sections.Count,
@@ -302,6 +323,167 @@ public sealed class DocumentProcessor
             Records: records.Stored,
             RecordsRefused: records.Refused);
     }
+
+    /// <summary>
+    /// Each chunk's id, <c>{source}:chunk:{hash}</c>: the first 16 hex digits of the SHA-256 of its text
+    /// (<see cref="Normalised"/>), so an edit to case, punctuation or spacing changes no id. A text met again in the
+    /// document gets its occurrence number, <c>{hash}-2</c>, <c>-3</c>…
+    /// </summary>
+    private static IReadOnlyList<string> ChunkIds(string sourceId, IReadOnlyList<DocumentChunk> chunks)
+    {
+        var seen = new Dictionary<string, int>(StringComparer.Ordinal);
+        return [.. chunks.Select(c =>
+        {
+            var hash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(Normalised(c.Text))))[..16];
+            var occurrence = seen[hash] = seen.GetValueOrDefault(hash) + 1;
+            return occurrence == 1 ? $"{sourceId}:chunk:{hash}" : $"{sourceId}:chunk:{hash}-{occurrence}";
+        })];
+    }
+
+    /// <summary>
+    /// <paramref name="text"/> composed (Unicode form C, when it is valid Unicode) and lower-cased, read a code point at a
+    /// time, with every run of code points that are not letters, digits or combining marks made one space and the
+    /// spaces at either end left out.
+    /// </summary>
+    private static string Normalised(string text)
+    {
+        string composed;
+        try
+        {
+            composed = text.Normalize(System.Text.NormalizationForm.FormC);
+        }
+        catch (ArgumentException)
+        {
+            composed = text;
+        }
+
+        var normalised = new System.Text.StringBuilder(composed.Length);
+        Span<char> utf16 = stackalloc char[2];
+        var gap = false;
+        foreach (var rune in composed.EnumerateRunes())
+        {
+            if (!System.Text.Rune.IsLetterOrDigit(rune)
+                && System.Text.Rune.GetUnicodeCategory(rune) is not (System.Globalization.UnicodeCategory.NonSpacingMark
+                    or System.Globalization.UnicodeCategory.SpacingCombiningMark or System.Globalization.UnicodeCategory.EnclosingMark))
+            {
+                gap = normalised.Length > 0;
+                continue;
+            }
+
+            if (gap)
+                normalised.Append(' ');
+            gap = false;
+            normalised.Append(utf16[..System.Text.Rune.ToLowerInvariant(rune).EncodeToUtf16(utf16)]);
+        }
+
+        return normalised.ToString();
+    }
+
+    /// <summary>
+    /// Stores <paramref name="documents"/> in place of the chunks of <paramref name="sourceId"/> this processor wrote
+    /// (those carrying <see cref="DocumentHeaderOptions.DocumentChunkKey"/>), and returns how many were written. On a
+    /// store that lists, a chunk stored with the same id and text is not written again: only its metadata is updated,
+    /// when what the processor writes changed, keeping keys something else gave it; one whose text changed is written
+    /// with those keys too; the source's chunks no longer in the document are deleted. On a store that can't list, the
+    /// source's chunks are deleted and every document written. Anything else stored under the source stays.
+    /// </summary>
+#pragma warning disable ANNKEEXP004 // the marker key, AnyOf and listing are experimental; using them is the processor's own business.
+    private async Task<int> WriteAsync(string sourceId, IReadOnlyList<KnowledgeDocument> documents, CancellationToken ct)
+    {
+        var own = ChunksOf(sourceId);
+        if (await _store.TryListAsync(own, int.MaxValue, ct).ConfigureAwait(false) is not { } stored)
+        {
+            await _store.DeleteAsync(own, ct).ConfigureAwait(false);
+            await _store.UpsertAsync(documents, ct).ConfigureAwait(false);
+            return documents.Count;
+        }
+
+        var ids = documents.Select(d => d.Id).ToHashSet(StringComparer.Ordinal);
+        if (stored.Where(c => !ids.Contains(c.Id)).Select(c => c.Id).ToList() is { Count: > 0 } gone)
+        {
+            var filter = own.Copy();
+            filter.AnyOf["id"] = gone;
+            await _store.DeleteAsync(filter, ct).ConfigureAwait(false);
+        }
+        await DeleteUnmarkedAsync(sourceId, ct).ConfigureAwait(false);
+
+        var byId = stored.ToDictionary(c => c.Id, StringComparer.Ordinal);
+        var changed = new List<KnowledgeDocument>();
+        foreach (var document in documents)
+        {
+            if (!byId.TryGetValue(document.Id, out var old))
+            {
+                changed.Add(document);
+                continue;
+            }
+
+            var metadata = Kept(old.Metadata, document.Metadata);
+            if (old.Text != document.Text)
+                changed.Add(document with { Metadata = metadata });
+            else if (metadata.Count != old.Metadata.Count || metadata.Any(m => old.Metadata.GetValueOrDefault(m.Key) != m.Value))
+                await ((IListableKnowledgeStore)_store).UpdateMetadataAsync(old, metadata, ct).ConfigureAwait(false);
+        }
+
+        if (changed.Count > 0)
+            await _store.UpsertAsync(changed, ct).ConfigureAwait(false);
+        return changed.Count;
+    }
+
+    /// <summary>
+    /// The metadata a chunk stored as <paramref name="stored"/> is given now: <paramref name="written"/>, what the
+    /// processor writes, over the keys of <paramref name="stored"/> it did not write itself
+    /// (<see cref="DocumentHeaderOptions.ProcessorKeysKey"/>).
+    /// </summary>
+    private static Dictionary<string, string> Kept(IReadOnlyDictionary<string, string> stored, IReadOnlyDictionary<string, string> written)
+    {
+        string[] processors;
+        try
+        {
+            processors = stored.TryGetValue(DocumentHeaderOptions.ProcessorKeysKey, out var json)
+                ? System.Text.Json.JsonSerializer.Deserialize<string[]>(json) ?? []
+                : [];
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            processors = [];
+        }
+
+        var metadata = new Dictionary<string, string>(stored);
+        foreach (var key in processors)
+            metadata.Remove(key);
+        foreach (var (key, value) in written)
+            metadata[key] = value;
+        return metadata;
+    }
+
+    /// <summary>
+    /// Deletes the chunks of <paramref name="sourceId"/> written before chunks carried
+    /// <see cref="DocumentHeaderOptions.DocumentChunkKey"/>, whose ids run <c>{source}:chunk:0</c>, <c>:1</c>… from 0 with
+    /// no gap. They are looked for by id, a block at a time, until a block has none stored.
+    /// </summary>
+    private async Task DeleteUnmarkedAsync(string sourceId, CancellationToken ct)
+    {
+        const int block = 256;
+        for (var first = 0; ; first += block)
+        {
+            var unmarked = new KnowledgeFilter
+            {
+                ["source"] = sourceId,
+                AnyOf = { ["id"] = [.. Enumerable.Range(first, block).Select(i => $"{sourceId}:chunk:{i}")] },
+            };
+            if (await _store.TryListAsync(unmarked, block, ct).ConfigureAwait(false) is not { Count: > 0 })
+                return;
+            await _store.DeleteAsync(unmarked, ct).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// The chunks of <paramref name="sourceId"/> this processor wrote: those carrying
+    /// <see cref="DocumentHeaderOptions.DocumentChunkKey"/>, not anything else stored under the source.
+    /// </summary>
+    internal static KnowledgeFilter ChunksOf(string sourceId) =>
+        new() { ["source"] = sourceId, [DocumentHeaderOptions.DocumentChunkKey] = "true" };
+#pragma warning restore ANNKEEXP004
 
     /// <summary>
     /// The line that goes on top of each chunk (<c>[Title: … · Date: …]</c>), and the fields that go into its metadata

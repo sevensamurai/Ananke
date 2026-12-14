@@ -33,11 +33,14 @@ end_of_line = crlf
 # ── ANANKE_ASYNC_001 legacy suppression ──────────────────────────────────────
 # Files below pre-date the ConfigureAwait(false) rule.  New files in any project
 # are expected to comply.  Remove entries here as each file is migrated.
-# Demo and CLI tool projects — application entrypoints, suppress globally.
+# Demo, benchmark and CLI tool projects — application entrypoints, suppress globally.
 [demos/**/*.cs]
 dotnet_diagnostic.ANANKE_ASYNC_001.severity = none
 
 [nnke/**/*.cs]
+dotnet_diagnostic.ANANKE_ASYNC_001.severity = none
+
+[benchmarks/**/*.cs]
 dotnet_diagnostic.ANANKE_ASYNC_001.severity = none
 
 # Test helpers that use private async setup methods.

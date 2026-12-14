@@ -102,15 +102,16 @@ Ananke logs a one-time warning when a free, tier-1 model displaces a paid one. T
 
 ```csharp
 // Say what the task actually needs …
-var request = new AgentRequest { Messages = messages }.WithMinIntelligenceTier(3);
+var request = new AgentRequest { Messages = messages }.WithMinIntelligence(3);
 
 // … or rate the model honestly, so it stops qualifying for work it cannot do.
 var profile = ModelProfile.ForTier("llama3.2:1b", local, ModelTier.TextBase, deployment)
     with { IntelligenceTier = 1 };
 ```
 
-`TaskRequirements.MinIntelligenceTier` defaults to `1`, which is why the default behaviour is so
-permissive.
+`WithMinIntelligence` puts the tier in the request's metadata, where `TaskRequirements.InferFrom`
+reads it into `MinIntelligenceTier`. Without it that is `1`, which is why the default behaviour is
+so permissive.
 
 ---
 

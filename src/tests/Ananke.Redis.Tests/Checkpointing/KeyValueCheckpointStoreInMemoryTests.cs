@@ -1,6 +1,7 @@
 using Ananke.Abstractions.Distributed;
 using Ananke.Orchestration.Checkpointing;
 using Microsoft.Extensions.Time.Testing;
+using Shouldly;
 
 namespace Ananke.Redis.Tests.Checkpointing;
 
@@ -23,15 +24,35 @@ public sealed class KeyValueCheckpointStoreInMemoryTests : KeyValueCheckpointSto
             await _adapter.DisposeAsync();
     }
 
+    [Test]
+    public async Task HasExpiryAsync_KeyWithExpiry_LeavesTheAdaptersClockWhereItWas()
+    {
+        var before = _adapterClock.GetUtcNow();
+        await Adapter.SetValueAsync("test:clock", "value", TimeSpan.FromMinutes(5));
+
+        (await HasExpiryAsync("test:clock")).ShouldBeTrue();
+
+        _adapterClock.GetUtcNow().ShouldBe(before);
+    }
+
     /// <summary>
-    /// Moves the adapter's clock a century on: a key with an expiry is gone, one without is still there. Later
-    /// writes take their expiry from the clock as it then is.
+    /// Looks a century on: a key with an expiry is gone then, one without is still there. The adapter's clock is put
+    /// back afterwards, so later writes take their expiry from the time the fixture started with; a key with an
+    /// expiry is removed by the look.
     /// </summary>
     protected override async Task<bool> HasExpiryAsync(string key)
     {
         if (!await Adapter.ExistsAsync(key))
             return false;
-        _adapterClock.Advance(TimeSpan.FromDays(36_500));
-        return !await Adapter.ExistsAsync(key);
+        var now = _adapterClock.GetUtcNow();
+        _adapterClock.AdjustTime(now.AddDays(36_500));
+        try
+        {
+            return !await Adapter.ExistsAsync(key);
+        }
+        finally
+        {
+            _adapterClock.AdjustTime(now);
+        }
     }
 }

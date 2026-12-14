@@ -5,7 +5,7 @@ Local developer scripts.
 | Script | Shell | When |
 |---|---|---|
 | [`install-hooks.sh`](#install-hookssh--git-hook-setup) | `bash` | **Once, after cloning** |
-| `ci.sh` | `bash` | Before opening a pull request (`card verify`), and as the build before publishing (`pipeline.yml`): the encoding, internal-refs and docs checks, the docs search index and the release notes, then restore, build, format check and test of `src/Ananke.slnx` (the container-backed tests, category `Containers`, only with `--containers`, Docker running), then it packs every package into `artifacts/ci/packages` and builds the two consumers in `consumers/` (restored into `artifacts/consumer-packages`; needs nuget.org) from that folder only |
+| `ci.sh` | `bash` | Before opening a pull request (`card verify`), and as the build before publishing (`pipeline.yml`): the encoding, internal-refs and docs checks, the docs search index and the release notes, then restore, build, format check and test of `src/Ananke.slnx` (the container-backed tests, category `Containers`, only with `--containers` or `CI_CONTAINERS=1`, Docker running), then it packs every package into `artifacts/ci/packages` (what `pipeline.yml` publishes) and builds the two consumers in `consumers/` (restored into `artifacts/consumer-packages`; needs nuget.org) from that folder only |
 | [`check-docs.ps1`](#check-docsps1--documentation-drift-check) | `pwsh` | Before opening a pull request |
 | [`fix-encoding.ps1`](#fix-encodingps1--utf-8-bom-check) | `pwsh` | Before opening a pull request |
 
@@ -58,11 +58,19 @@ goes stale and an AI assistant reading it is primed with false facts.
 
 1. Builds a set of every PascalCase identifier (and source file name) that appears
    anywhere under `src/**/*.cs`.
-2. Scans inline `` `code` `` spans in Markdown for backtick-quoted identifiers.
+2. Scans inline `` `code` `` spans in Markdown (and `llms.txt`, `llms-full.txt`) for
+   backtick-quoted identifiers.
 3. Flags any that exist **nowhere** in the source — the rename/typo/removal failure mode.
 4. Runs the same question **backwards**: every name in
    [`check-docs-required.txt`](./check-docs-required.txt) must appear somewhere under
    `docs/`, so a shipped type that no doc mentions is a gate failure.
+5. Reads every line (fenced samples included) of `docs/`, the repo-root Markdown, `llms.txt`,
+   `llms-full.txt` and the package READMEs (not demos or tests) for a model id that `Models.cs`
+   marks `[Obsolete]` or that the *Removed models* table of
+   [`model-deprecations.md`](../docs/reference/model-deprecations.md) lists (that page is exempt).
+   A copied sample with one fails the build (`ANNKE002`) or its first call. A line that says
+   "deprecated", or sits inside a `#pragma warning disable ANNKE00x` span, is about the
+   deprecation and passes.
 
 Step 4 exists because steps 1–3 are blind to it. A stale name leaves a token to scan for;
 a type that shipped undocumented leaves nothing at all, and the run comes back green — which

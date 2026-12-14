@@ -18,11 +18,11 @@ using Ananke.Orchestration.OpenAI;
 using OpenAI.Chat;
 
 // From ChatClient
-var client = new ChatClient("gpt-4o", apiKey);
+var client = new ChatClient("gpt-5.6-sol", apiKey);
 IStreamingAgentModel model = new OpenAIChatAgentModel(client);
 
 // Or use the convenience factory
-IStreamingAgentModel model = OpenAIChatAgentModel.Create(apiKey, "gpt-4o");
+IStreamingAgentModel model = OpenAIChatAgentModel.Create(apiKey, "gpt-5.6-sol");
 ```
 
 ### Use in a workflow agent job

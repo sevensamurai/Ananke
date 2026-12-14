@@ -1,4 +1,3 @@
-using System.Globalization;
 using Ananke.Orchestration.Knowledge;
 using Ananke.Abstractions.Agents;
 using Ananke.Orchestration.Knowledge.Embeddings;
@@ -21,7 +20,8 @@ namespace Ananke.Qdrant;
 /// The original text is stored in a <c>_text</c> payload field and returned with search results.
 /// The document ID is stored in an <c>_id</c> payload field and returned as the chunk's ID; a point written without
 /// one is returned with its point ID. The key <c>id</c> in a filter matches the chunk's ID through its point ID, not a
-/// metadata key.
+/// metadata key. A hash of the metadata is stored in a <c>_metadata_hash</c> payload field, written with every write and
+/// never returned in the chunk's metadata.
 /// </para>
 /// </remarks>
 #pragma warning disable ANNKEEXP004 // implements the experimental listing
@@ -30,6 +30,9 @@ public sealed class QdrantKnowledgeStore : IListableKnowledgeStore
 {
     private const string TextPayloadKey = "_text";
     private const string IdPayloadKey = "_id";
+
+    /// <summary>The payload field holding <see cref="MetadataHash"/> of the point's metadata.</summary>
+    internal const string MetadataHashPayloadKey = "_metadata_hash";
 
     /// <summary>
     /// The filter key read as the chunk's ID: matched on the point ID derived from it, which Qdrant looks up directly,
@@ -131,19 +134,11 @@ public sealed class QdrantKnowledgeStore : IListableKnowledgeStore
             for (var j = 0; j < batch.Count; j++)
             {
                 var doc = batch[j];
-                var payload = new Dictionary<string, Value>();
-                foreach (var (key, value) in doc.Metadata)
-                    payload[key] = value;
-
-                // Set after the metadata, so a metadata key of the same name cannot replace the text or the id.
-                payload[TextPayloadKey] = doc.Text;
-                payload[IdPayloadKey] = doc.Id;
-
                 points.Add(new PointStruct
                 {
                     Id = ToPointId(doc.Id),
                     Vectors = embeddings[j].ToArray(),
-                    Payload = { payload }
+                    Payload = { NewPayload(doc.Id, doc.Text, doc.Metadata) }
                 });
             }
 
@@ -168,8 +163,9 @@ public sealed class QdrantKnowledgeStore : IListableKnowledgeStore
     /// <remarks>
     /// Without <paramref name="order"/>, Qdrant scrolls by point id, a hash of the chunk's id. With it, the store makes a
     /// datetime payload index on its key the first time it is asked, scrolls the dated points by it, newest first, and,
-    /// when there is room left and no lower bound, adds the points without a date (or whose value isn't one) by point
-    /// id.
+    /// when there is room left and no lower bound, adds the points whose value Qdrant's index reads as a date and
+    /// <see cref="KnowledgeDateOrder.ReadDate"/> doesn't, then the points without a date (or whose value isn't one) by
+    /// point id.
     /// </remarks>
 #pragma warning disable ANNKEEXP004 // implements the experimental listing
     public async Task<IReadOnlyList<KnowledgeChunk>> ListAsync(
@@ -186,10 +182,11 @@ public sealed class QdrantKnowledgeStore : IListableKnowledgeStore
         ArgumentException.ThrowIfNullOrWhiteSpace(order.Key, nameof(order));
         await EnsureDateIndexAsync(order.Key, ct).ConfigureAwait(false);
 
-        var listed = await ScrollByDateAsync(filter, order, limit, ct).ConfigureAwait(false);
+        var (listed, notDates) = await ScrollByDateAsync(filter, order, limit, ct).ConfigureAwait(false);
         if (listed.Count >= limit || order.Since is not null)
             return listed;
 
+        listed.AddRange(notDates.Take(limit - listed.Count));
         var undated = BuildFilter(filter) ?? new Filter();
         undated.MustNot.Add(Conditions.DatetimeRange(PayloadPath(order.Key), gte: DateTimeOffset.MinValue.UtcDateTime));
         listed.AddRange(await ScrollAsync(undated, limit - listed.Count, ct).ConfigureAwait(false));
@@ -198,10 +195,11 @@ public sealed class QdrantKnowledgeStore : IListableKnowledgeStore
 
     /// <inheritdoc />
     /// <remarks>
-    /// The keys whose value changes are set, then the keys that go are removed, each by a filter on the point id, the
-    /// listed text and the metadata the point should have at that step. A point upserted or deleted in between matches
-    /// neither, so the write is kept; a key added since the listing is kept too. Metadata keys <c>_text</c> and
-    /// <c>_id</c> are left out, as in <see cref="UpsertAsync"/>.
+    /// The point is read, and left as it is unless its text and metadata are exactly as listed. Its whole payload is then
+    /// replaced in one write, filtered on the point id, the listed text, each listed key and value, and the
+    /// <c>_metadata_hash</c> it was read with (or none), so a point upserted, updated or deleted by this store in between
+    /// matches nothing and that write is kept. Metadata keys <c>_text</c>, <c>_id</c> and <c>_metadata_hash</c> are left
+    /// out, as in <see cref="UpsertAsync"/>.
     /// </remarks>
     public async Task UpdateMetadataAsync(KnowledgeChunk listed, IReadOnlyDictionary<string, string> metadata, CancellationToken ct = default)
     {
@@ -209,62 +207,108 @@ public sealed class QdrantKnowledgeStore : IListableKnowledgeStore
         ArgumentNullException.ThrowIfNull(metadata);
         await EnsureCollectionAsync(ct).ConfigureAwait(false);
 
-        static bool Kept(string key) => key is not (TextPayloadKey or IdPayloadKey);
-        var changed = metadata
-            .Where(kv => Kept(kv.Key) && !(listed.Metadata.TryGetValue(kv.Key, out var was) && was == kv.Value))
-            .ToDictionary(kv => kv.Key, kv => (Value)kv.Value);
-        var removed = listed.Metadata.Keys.Where(key => Kept(key) && !metadata.ContainsKey(key)).ToList();
+        var pointId = ToUuidV5(listed.Id);
+        var points = await _client.RetrieveAsync(_collectionName, pointId, withPayload: true, withVectors: false, cancellationToken: ct)
+            .ConfigureAwait(false);
+        if (points.Count == 0)
+            return;
 
-        var expected = listed.Metadata.Where(kv => Kept(kv.Key)).ToDictionary();
-        if (changed.Count > 0)
+        var payload = points[0].Payload;
+        var stored = MapPayload(points[0].Id, payload, 0f);
+        var expected = listed.Metadata.Where(kv => Kept(kv.Key)).ToList();
+        if (stored.Text != listed.Text
+            || stored.Metadata.Count != expected.Count
+            || expected.Any(kv => !(stored.Metadata.TryGetValue(kv.Key, out var value) && value == kv.Value)))
         {
-            await _client.SetPayloadAsync(_collectionName, changed, Unchanged(listed, expected), cancellationToken: ct).ConfigureAwait(false);
-            foreach (var (key, value) in changed)
-                expected[key] = value.StringValue;
+            return;
         }
 
-        if (removed.Count > 0)
-        {
-            await _client.DeletePayloadAsync(_collectionName, [.. removed.Select(PayloadPath)], Unchanged(listed, expected), cancellationToken: ct)
-                .ConfigureAwait(false);
-        }
+        var hash = payload.TryGetValue(MetadataHashPayloadKey, out var held) ? held.StringValue : null;
+        await _client.OverwritePayloadAsync(_collectionName, NewPayload(listed.Id, listed.Text, metadata), Unchanged(pointId, listed.Text, expected, hash), cancellationToken: ct)
+            .ConfigureAwait(false);
     }
 
     /// <summary>
-    /// The point of <paramref name="listed"/>, while it has the listed text and <paramref name="metadata"/>. A key
-    /// holding <c>"</c> or <c>\</c>, which Qdrant refuses in a filter, is not matched, so it doesn't stop the update.
+    /// Point <paramref name="pointId"/>, while it has <paramref name="text"/>, each key and value of
+    /// <paramref name="metadata"/>, and <paramref name="hash"/> as its metadata hash (no hash when it is
+    /// <see langword="null"/>). A key holding <c>"</c> or <c>\</c>, which Qdrant refuses in a filter, is not matched.
     /// </summary>
-    private static Filter Unchanged(KnowledgeChunk listed, IReadOnlyDictionary<string, string> metadata) => new()
+    private static Filter Unchanged(Guid pointId, string text, IEnumerable<KeyValuePair<string, string>> metadata, string? hash) => new()
     {
         Must =
         {
-            Conditions.HasId(ToUuidV5(listed.Id)),
-            Conditions.MatchKeyword(TextPayloadKey, listed.Text),
+            Conditions.HasId(pointId),
+            Conditions.MatchKeyword(TextPayloadKey, text),
+            hash is null ? Conditions.IsEmpty(MetadataHashPayloadKey) : Conditions.MatchKeyword(MetadataHashPayloadKey, hash),
             metadata.Where(kv => !kv.Key.Contains('"') && !kv.Key.Contains('\\'))
                 .Select(kv => Conditions.MatchKeyword(PayloadPath(kv.Key), kv.Value)),
         },
     };
 
     /// <summary>
-    /// The dated points matching <paramref name="filter"/>, newest first by <paramref name="order"/>'s key, at most
-    /// <paramref name="limit"/>, 256 to a page. Ordered scrolling has no page offset, so each page starts at the oldest
-    /// date the one before reached and leaves out the points already listed at that date.
+    /// The payload of a point: <paramref name="metadata"/> without the keys the store keeps for itself, the text, the
+    /// id and the hash of that metadata.
     /// </summary>
-    private async Task<List<KnowledgeChunk>> ScrollByDateAsync(
+    private static Dictionary<string, Value> NewPayload(string id, string text, IEnumerable<KeyValuePair<string, string>> metadata)
+    {
+        var kept = metadata.Where(kv => Kept(kv.Key)).ToList();
+        var payload = kept.ToDictionary(kv => kv.Key, kv => (Value)kv.Value);
+        payload[TextPayloadKey] = text;
+        payload[IdPayloadKey] = id;
+        payload[MetadataHashPayloadKey] = MetadataHash(kept);
+        return payload;
+    }
+
+    /// <summary>Whether <paramref name="key"/> is a metadata key, not a payload field the store keeps for itself.</summary>
+    private static bool Kept(string key) => key is not (TextPayloadKey or IdPayloadKey or MetadataHashPayloadKey);
+
+    /// <summary>
+    /// SHA-256 of <paramref name="metadata"/>'s keys and values in ordinal order of the keys, each prefixed by its length,
+    /// as hex: equal for equal metadata whatever the order it is given in.
+    /// </summary>
+    internal static string MetadataHash(IEnumerable<KeyValuePair<string, string>> metadata)
+    {
+        using var hash = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
+        Span<byte> length = stackalloc byte[4];
+        foreach (var (key, value) in metadata.OrderBy(kv => kv.Key, StringComparer.Ordinal))
+        {
+            foreach (var part in (string[])[key, value])
+            {
+                var bytes = System.Text.Encoding.UTF8.GetBytes(part);
+                System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(length, bytes.Length);
+                hash.AppendData(length);
+                hash.AppendData(bytes);
+            }
+        }
+
+        return Convert.ToHexString(hash.GetHashAndReset());
+    }
+
+    /// <summary>
+    /// The dated points matching <paramref name="filter"/>, newest first by <paramref name="order"/>'s key, at most
+    /// <paramref name="limit"/>, 256 to a page; and apart, those Qdrant's index dates whose value isn't a date as
+    /// <see cref="KnowledgeDateOrder.ReadDate"/> reads it, in the order they were met. Ordered scrolling has no page
+    /// offset, so each page starts at the oldest date the one before reached and leaves out the points already met that
+    /// the index may date at it: those listed at that date, and those set apart since the dated point before it. Once a
+    /// point has been set apart, pages are 256 whatever is left of the limit, as set-apart points don't count toward it.
+    /// </summary>
+    private async Task<(List<KnowledgeChunk> Dated, List<KnowledgeChunk> NotDates)> ScrollByDateAsync(
         KnowledgeFilter filter, KnowledgeDateOrder order, int limit, CancellationToken ct)
     {
         var since = (order.Since ?? DateTimeOffset.MinValue).UtcDateTime;
         var listed = new List<KnowledgeChunk>();
+        var notDates = new List<KnowledgeChunk>();
         var atOldest = new List<Guid>();
+        var sinceLastDated = new List<Guid>();
         DateTime? oldest = null;
         while (listed.Count < limit)
         {
             var dated = BuildFilter(filter) ?? new Filter();
             dated.Must.Add(Conditions.DatetimeRange(PayloadPath(order.Key), gte: since, lte: oldest));
-            if (atOldest.Count > 0)
-                dated.MustNot.Add(Conditions.HasId(atOldest));
+            if (atOldest.Count + sinceLastDated.Count > 0)
+                dated.MustNot.Add(Conditions.HasId([.. atOldest, .. sinceLastDated]));
 
-            var size = Math.Min(256, limit - listed.Count);
+            var size = notDates.Count == 0 ? Math.Min(256, limit - listed.Count) : 256;
             var page = await _client.ScrollAsync(
                 _collectionName,
                 filter: dated,
@@ -275,31 +319,46 @@ public sealed class QdrantKnowledgeStore : IListableKnowledgeStore
 
             foreach (var point in page.Result)
             {
-                listed.Add(MapPayload(point.Id, point.Payload, 0f));
-
-                // A value Qdrant reads as a date and .NET doesn't leaves no date to start the next page from.
+                var id = Guid.Parse(point.Id.Uuid);
+                var chunk = MapPayload(point.Id, point.Payload, 0f);
                 if (DateIn(point.Payload, order.Key) is not { } date)
-                    return listed;
+                {
+                    notDates.Add(chunk);
+                    sinceLastDated.Add(id);
+                    continue;
+                }
+
+                if (listed.Count == limit)
+                    break;
+
+                listed.Add(chunk);
+
+                // Points set apart before this one are dated by the index at this date or later: a later one is left out
+                // by the next page's upper bound, one at this date only by its id.
                 if (date != oldest)
                 {
                     oldest = date;
                     atOldest.Clear();
                 }
 
-                atOldest.Add(Guid.Parse(point.Id.Uuid));
+                atOldest.AddRange(sinceLastDated);
+                sinceLastDated.Clear();
+                atOldest.Add(id);
             }
 
             if (page.Result.Count < size)
                 break;
         }
 
-        return listed;
+        return (listed, notDates);
     }
 
-    /// <summary>The date under <paramref name="key"/> in UTC, to the microsecond as Qdrant holds it; none when it isn't one.</summary>
-    private static DateTime? DateIn(IDictionary<string, Value> payload, string key) =>
-        payload.TryGetValue(key, out var value)
-        && DateTimeOffset.TryParse(value.StringValue, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var date)
+    /// <summary>
+    /// The date under <paramref name="key"/> in UTC, to the microsecond as Qdrant holds it; none when it isn't one as
+    /// <see cref="KnowledgeDateOrder.ReadDate"/> reads it.
+    /// </summary>
+    internal static DateTime? DateIn(IDictionary<string, Value> payload, string key) =>
+        payload.TryGetValue(key, out var value) && KnowledgeDateOrder.ReadDate(value.StringValue) is { } date
             ? new DateTime(date.UtcTicks - (date.UtcTicks % 10), DateTimeKind.Utc)
             : null;
 #pragma warning restore ANNKEEXP004
@@ -415,7 +474,7 @@ public sealed class QdrantKnowledgeStore : IListableKnowledgeStore
                 text = stringValue;
             else if (key == IdPayloadKey)
                 documentId = stringValue;
-            else
+            else if (key != MetadataHashPayloadKey)
                 metadata[key] = stringValue;
         }
 

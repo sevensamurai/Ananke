@@ -25,7 +25,7 @@ play → analyze → commit → recall → play better
 ## Run it
 
 ```bash
-cd src/demos/Connect4Demo
+cd src/demos/04-organics-and-emergence/Connect4Demo
 dotnet run
 ```
 

@@ -79,8 +79,8 @@ public sealed class InProcessWorkflowHost : IWorkflowHost
 
         // The pause settles when the loop has unwound, whether or not the caller still waits:
         // the token source is disposed then, and PausedTcs completed.
-        try { await entry.Cts.CancelAsync().ConfigureAwait(false); }
-        finally { _ = SettlePause(entry); }
+        await CancelLoop(entry).ConfigureAwait(false);
+        _ = SettlePause(entry);
         await entry.PausedTcs.Task.WaitAsync(ct).ConfigureAwait(false);
     }
 
@@ -118,11 +118,15 @@ public sealed class InProcessWorkflowHost : IWorkflowHost
         lock (_startGate)
             _disposed = true;
 
+        // Every cell is cancelled before any is waited on, so one slow to unwind holds up none
+        // of the others.
+        var stops = new List<Task>();
         foreach (var name in _cells.Keys)
         {
             if (_cells.TryRemove(name, out var entry))
-                await StopEntry(entry).ConfigureAwait(false);
+                stops.Add(StopEntry(entry));
         }
+        await Task.WhenAll(stops).ConfigureAwait(false);
     }
 
     // ── Internal observation hooks ──────────────────────────────────────────
@@ -173,7 +177,7 @@ public sealed class InProcessWorkflowHost : IWorkflowHost
             await loop(ct).ConfigureAwait(false);
             ended = !ct.IsCancellationRequested;
         }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        catch (Exception e) when (ct.IsCancellationRequested && IsCancellation(e))
         {
             // Expected — cell was killed or paused.
         }
@@ -195,11 +199,34 @@ public sealed class InProcessWorkflowHost : IWorkflowHost
         }
     }
 
+    // A cancelled loop may surface its cancellation as an OperationCanceledException, wrapped in
+    // another exception or not, or as an ObjectDisposedException of what it disposed on the way out.
+    private static bool IsCancellation(Exception e) => e switch
+    {
+        OperationCanceledException or ObjectDisposedException => true,
+        AggregateException a => a.InnerExceptions.Any(IsCancellation),
+        _ => e.InnerException is { } inner && IsCancellation(inner),
+    };
+
+    private static async Task CancelLoop(CellEntry entry)
+    {
+        try { await entry.Cts.CancelAsync().ConfigureAwait(false); }
+        catch (AggregateException)
+        {
+            // A callback registered on the loop's token threw; the token is cancelled all the same.
+        }
+    }
+
     // RunLoop catches every exception of the loop, so Loop never faults.
-    private static async Task SettlePause(CellEntry entry)
+    private static async Task DisposeOnceUnwound(CellEntry entry)
     {
         await entry.Loop.ConfigureAwait(false);
         entry.Cts.Dispose();
+    }
+
+    private static async Task SettlePause(CellEntry entry)
+    {
+        await DisposeOnceUnwound(entry).ConfigureAwait(false);
         entry.PausedTcs.TrySetResult();
     }
 
@@ -207,21 +234,12 @@ public sealed class InProcessWorkflowHost : IWorkflowHost
     private static Task StopEntry(CellEntry entry, CancellationToken ct = default) =>
         entry.Paused ? entry.PausedTcs.Task.WaitAsync(ct) : CancelAndDispose(entry, ct);
 
+    // The token source is disposed once the loop has unwound, whether or not the caller still
+    // waits: a loop still running when ct fires keeps a token it can use.
     private static async Task CancelAndDispose(CellEntry entry, CancellationToken ct)
     {
-        try
-        {
-            await entry.Cts.CancelAsync().ConfigureAwait(false);
-            await entry.Loop.WaitAsync(ct).ConfigureAwait(false);
-        }
-        catch (AggregateException)
-        {
-            // A callback registered on the loop's token threw.
-        }
-        finally
-        {
-            entry.Cts.Dispose();
-        }
+        await CancelLoop(entry).ConfigureAwait(false);
+        await DisposeOnceUnwound(entry).WaitAsync(ct).ConfigureAwait(false);
     }
 
     private sealed record CellEntry(

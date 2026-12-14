@@ -1,5 +1,4 @@
 using System.Diagnostics.CodeAnalysis;
-using System.Globalization;
 using Ananke.Orchestration.Knowledge.Catalog;
 
 namespace Ananke.Orchestration.Knowledge.Documents;
@@ -17,7 +16,8 @@ public sealed record LinkedDocument(
 /// <summary>
 /// Lists the documents a document links to, from the links <see cref="DocumentProcessor.Hyperlinks"/> stored on its
 /// chunks (<c>entity:document:{source id}</c>), with no model call. Each is dated and labelled with what supersedes it:
-/// from the catalog when there is one and it has the document, else from the document's own chunks.
+/// from the catalog when there is one and it has the document, else from the document's own chunks. Only the chunks
+/// <see cref="DocumentProcessor"/> wrote are read, not anything else stored under a source.
 /// </summary>
 [Experimental(ExperimentalApis.KnowledgeBase, Message = ExperimentalApis.KnowledgeBaseMessage, UrlFormat = ExperimentalApis.UrlFormat)]
 public sealed class LinkedDocumentReader
@@ -47,7 +47,7 @@ public sealed class LinkedDocumentReader
         ArgumentException.ThrowIfNullOrWhiteSpace(source);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxChunks);
 
-        var chunks = await _store.ListAsync(new KnowledgeFilter { ["source"] = source }, maxChunks, ct: ct).ConfigureAwait(false);
+        var chunks = await _store.ListAsync(DocumentProcessor.ChunksOf(source), maxChunks, ct: ct).ConfigureAwait(false);
         var targets = chunks
             .SelectMany(c => c.Metadata.Keys)
             .Where(k => k.StartsWith(HyperlinkOptions.KeyPrefix, StringComparison.Ordinal) && k.Length > HyperlinkOptions.KeyPrefix.Length)
@@ -68,7 +68,7 @@ public sealed class LinkedDocumentReader
     /// <summary>A linked document's date and what supersedes it: the catalog's when it has the document, else its chunk's.</summary>
     private async Task<LinkedDocument> DescribeAsync(string target, CancellationToken ct)
     {
-        var chunk = (await _store.ListAsync(new KnowledgeFilter { ["source"] = target }, 1, ct: ct).ConfigureAwait(false))
+        var chunk = (await _store.ListAsync(DocumentProcessor.ChunksOf(target), 1, ct: ct).ConfigureAwait(false))
             .FirstOrDefault();
         var entry = _catalog is null ? null : await _catalog.GetAsync(target, ct).ConfigureAwait(false);
 
@@ -81,9 +81,5 @@ public sealed class LinkedDocumentReader
     }
 
     private static DateTimeOffset? Date(KnowledgeChunk? chunk) =>
-        chunk is not null
-        && chunk.Metadata.TryGetValue(DocumentHeaderOptions.EffectiveAtKey, out var text)
-        && DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var date)
-            ? date
-            : null;
+        KnowledgeDateOrder.ReadDate(chunk?.Metadata.GetValueOrDefault(DocumentHeaderOptions.EffectiveAtKey));
 }

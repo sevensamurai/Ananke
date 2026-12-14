@@ -11,12 +11,14 @@ namespace Ananke.Orchestration.Knowledge.Documents;
 /// when more than one threw.
 /// </summary>
 /// <remarks>
-/// Steps whose <see cref="IDocumentRecords.Owns"/> would delete each other's records are refused: on one store, a
-/// step that replaces every extracted record beside any other step that replaces records, or two steps that replace the
-/// same record type. A store reached through <see cref="Linking.LinkedKnowledgeStore"/> or
-/// <see cref="Catalog.CatalogAwareKnowledgeStore"/> counts as the store they decorate; past those, stores are told apart
-/// by reference, so two store instances over one table or collection (two registrations, a transient one from DI, an
-/// entity-scoped store or another decorator) are not told apart, and the steps on them are not refused.
+/// Steps whose <see cref="IDocumentRecords.Owns"/> would delete each other's records are refused: where they reach the
+/// same records of one store, a step that replaces every extracted record beside any other step that replaces records,
+/// or two steps that replace the same record type. A store reached through <see cref="Linking.LinkedKnowledgeStore"/>,
+/// <see cref="Catalog.CatalogAwareKnowledgeStore"/> or an <see cref="IKnowledgeStoreDecorator"/> counts as the store
+/// they decorate, and two steps there reach the same records unless their decorators' scopes give one key different
+/// values: steps on stores scoped to different entities are not refused, a scoped step beside an unscoped one is. Past
+/// those, stores are told apart by reference, so two store instances over one table or collection (two registrations,
+/// a transient one from DI, a decorator of your own) are not told apart, and the steps on them are not refused.
 /// </remarks>
 [Experimental(ExperimentalApis.KnowledgeBase, Message = ExperimentalApis.KnowledgeBaseMessage, UrlFormat = ExperimentalApis.UrlFormat)]
 public sealed class CompositeDocumentRecords : IDocumentRecords
@@ -36,28 +38,74 @@ public sealed class CompositeDocumentRecords : IDocumentRecords
         Owns = [.. _steps.SelectMany(step => step.Owns)];
         WritesTo = [.. _steps.SelectMany(step => step.WritesTo)];
 
-        foreach (var store in Owns.GroupBy(r => Decorated(r.Store), ReferenceEqualityComparer.Instance))
+        var owned = Owns.Select(r => (Reached: Decorated(r.Store), r.RecordType)).ToList();
+        for (var i = 0; i < owned.Count; i++)
         {
-            var name = store.Key!.GetType().Name;
-            var types = store.Select(r => r.RecordType).ToList();
-            if (types.Count > 1 && types.Contains(null))
-                throw new ArgumentException(
-                    $"A records step with no RecordType replaces every extracted record in its store ({name}), "
-                    + "so it can't share that store with another extractor: give each its own RecordType.", nameof(steps));
-            if (types.GroupBy(t => t, StringComparer.Ordinal).FirstOrDefault(t => t.Count() > 1) is { } same)
-                throw new ArgumentException(
-                    $"Two records steps replace the record type '{same.Key}' in one store ({name}): "
-                    + "give each its own RecordType.", nameof(steps));
+            for (var j = i + 1; j < owned.Count; j++)
+            {
+                var (a, b) = (owned[i], owned[j]);
+                if (!SameRecords(a.Reached, b.Reached))
+                    continue;
+                var name = Describe(a.Reached, b.Reached);
+                if (a.RecordType is null || b.RecordType is null)
+                    throw new ArgumentException(
+                        $"A records step with no RecordType replaces every extracted record in its store ({name}), "
+                        + "so it can't share that store with another extractor: give each its own RecordType.", nameof(steps));
+                if (string.Equals(a.RecordType, b.RecordType, StringComparison.Ordinal))
+                    throw new ArgumentException(
+                        $"Two records steps replace the record type '{a.RecordType}' in one store ({name}): "
+                        + "give each its own RecordType.", nameof(steps));
+            }
         }
     }
 
-    /// <summary>The store <paramref name="store"/> decorates, through any linked or catalog-aware store.</summary>
-    internal static IKnowledgeStore Decorated(IKnowledgeStore store) => store switch
+    /// <summary>
+    /// The store <paramref name="store"/> decorates, through any linked or catalog-aware store or
+    /// <see cref="IKnowledgeStoreDecorator"/>, with the scope its decorators give it (the one nearer the store winning
+    /// for a key both set).
+    /// </summary>
+    internal static (IKnowledgeStore Store, IReadOnlyDictionary<string, string> Scope) Decorated(IKnowledgeStore store)
     {
-        Linking.LinkedKnowledgeStore linked => Decorated(linked.Inner),
-        Catalog.CatalogAwareKnowledgeStore catalogAware => Decorated(catalogAware.Inner),
-        _ => store,
-    };
+        var scope = new Dictionary<string, string>(StringComparer.Ordinal);
+        while (true)
+        {
+            switch (store)
+            {
+                case Linking.LinkedKnowledgeStore linked:
+                    store = linked.Inner;
+                    break;
+                case Catalog.CatalogAwareKnowledgeStore catalogAware:
+                    store = catalogAware.Inner;
+                    break;
+                case IKnowledgeStoreDecorator decorator:
+                    foreach (var (key, value) in decorator.Scope)
+                        scope[key] = value;
+                    store = decorator.Inner;
+                    break;
+                default:
+                    return (store, scope);
+            }
+        }
+    }
+
+    /// <summary>Whether two <see cref="Decorated"/> stores reach the same records: one store, and no key given different values.</summary>
+    internal static bool SameRecords(
+        (IKnowledgeStore Store, IReadOnlyDictionary<string, string> Scope) a,
+        (IKnowledgeStore Store, IReadOnlyDictionary<string, string> Scope) b) =>
+        ReferenceEquals(a.Store, b.Store)
+        && !a.Scope.Any(entry => b.Scope.TryGetValue(entry.Key, out var other) && !string.Equals(entry.Value, other, StringComparison.Ordinal));
+
+    /// <summary>The store's type, and each side's scope when either has one.</summary>
+    internal static string Describe(
+        (IKnowledgeStore Store, IReadOnlyDictionary<string, string> Scope) a,
+        (IKnowledgeStore Store, IReadOnlyDictionary<string, string> Scope) b)
+    {
+        static string Scope(IReadOnlyDictionary<string, string> scope) => scope.Count == 0
+            ? "unscoped"
+            : "scoped to " + string.Join(", ", scope.OrderBy(e => e.Key, StringComparer.Ordinal).Select(e => $"{e.Key} = '{e.Value}'"));
+        var name = a.Store.GetType().Name;
+        return a.Scope.Count == 0 && b.Scope.Count == 0 ? name : $"{name}, {Scope(a.Scope)} and {Scope(b.Scope)}";
+    }
 
     /// <inheritdoc />
     /// <remarks>What each of the steps replaces.</remarks>

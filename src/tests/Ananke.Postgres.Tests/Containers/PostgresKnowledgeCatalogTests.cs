@@ -1,5 +1,6 @@
 using Ananke.Abstractions.Agents;
 using Ananke.Orchestration.Knowledge.Catalog;
+using Npgsql;
 using Shouldly;
 
 namespace Ananke.Postgres.Tests.Containers;
@@ -125,6 +126,43 @@ public class PostgresKnowledgeCatalogTests
         (await _catalog.GetReplacingAsync("2616.md")).Select(e => e.Source).ShouldBe(["7230.md", "7231.md"], ignoreOrder: true);
         (await _catalog.GetReplacingAsync("2617.md")).Single().Replaces.ShouldBe(["2616.md", "2617.md"]);
         (await _catalog.GetReplacingAsync("2618.md")).ShouldBeEmpty();
+    }
+
+    [Test]
+    public async Task GetReplacingAsync_ATableMadeWithoutTheIndex_GetsItAndTheQueryUsesIt()
+    {
+        var table = PostgresDatabase.NewTable("catalog");
+        await using (var create = PostgresDatabase.Require().CreateCommand(
+            "CREATE EXTENSION IF NOT EXISTS vector; " +
+            $"CREATE TABLE {table} (source text PRIMARY KEY, summary text NOT NULL, keywords text[] NOT NULL, category text NOT NULL, " +
+            "indexed_at timestamptz NOT NULL, chunk_count integer NOT NULL, superseded_by text, embedding vector(3) NOT NULL)"))
+        {
+            await create.ExecuteNonQueryAsync();
+        }
+
+        var catalog = new PostgresKnowledgeCatalog(
+            PostgresDatabase.Require(),
+            new FixedEmbedder(new Dictionary<string, float[]>(), new EmbeddingModelIdentity("test", "fixed", 3)),
+            new PostgresKnowledgeOptions { Table = table });
+        await catalog.IndexAsync(Entry("9110.md") with { Replaces = ["notes/\"draft\" 7230.md"] });
+
+        (await catalog.GetReplacingAsync("notes/\"draft\" 7230.md")).Single().Source.ShouldBe("9110.md");
+        (await catalog.GetReplacingAsync("notes/\"draft\"")).ShouldBeEmpty();
+
+        await using var connection = await PostgresDatabase.Require().OpenConnectionAsync();
+        await using var transaction = await connection.BeginTransactionAsync();
+        await using (var off = new NpgsqlCommand("SET LOCAL enable_seqscan = off", connection, transaction))
+            await off.ExecuteNonQueryAsync();
+        await using var explain = new NpgsqlCommand($"EXPLAIN {catalog.ReplacingQuery}", connection, transaction);
+        explain.Parameters.Add(new() { Value = "7230.md" });
+        var plan = new List<string>();
+        await using (var reader = await explain.ExecuteReaderAsync())
+        {
+            while (await reader.ReadAsync())
+                plan.Add(reader.GetString(0));
+        }
+
+        string.Join('\n', plan).ShouldContain($"{table}_replaces");
     }
 
     [Test]

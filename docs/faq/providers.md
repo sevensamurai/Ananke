@@ -9,9 +9,9 @@
 
 | Provider | Package | Example models |
 |---|---|---|
-| OpenAI | `Ananke.Orchestration.OpenAI` | GPT-4.1, GPT-4o, o1, o3, text-embedding-3-small/large |
-| Anthropic | `Ananke.Orchestration.Anthropic` | Claude Sonnet, Claude Haiku, Claude Opus |
-| Google Gemini | `Ananke.Orchestration.Google` | Gemini 2.5 Pro, Gemini Flash |
+| OpenAI | `Ananke.Orchestration.OpenAI` | GPT-6.2, GPT-6, GPT-5.6, text-embedding-3-small/large |
+| Anthropic | `Ananke.Orchestration.Anthropic` | Claude Sonnet, Claude Haiku, Claude Opus, Claude Fable |
+| Google Gemini | `Ananke.Orchestration.Google` | Gemini 4, Gemini 3.1 Pro, Gemini Flash |
 | Amazon Bedrock | `Ananke.Orchestration.OpenAI` or `.Anthropic`, with a client you authenticate | Most Bedrock-hosted models — **not** Nova or Titan; see the [enterprise clouds guide](../guides/21-enterprise-clouds.md) |
 | Any OpenAI-compatible | `Ananke.Orchestration.OpenAI` | Ollama, LM Studio, vLLM, Microsoft Foundry, Groq, Deepseek, Together AI |
 

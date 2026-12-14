@@ -51,6 +51,7 @@ flowchart TD
 | `IKnowledgeStore` | Knowledge | Store and search vector-indexed chunks |
 | `InMemoryKnowledgeStore` | Knowledge | In-memory impl (cosine similarity) |
 | `IListableKnowledgeStore` | Knowledge | Lists chunks by filter, newest first by a date; updates a listed chunk's metadata without embedding it again |
+| `IKnowledgeStoreDecorator` | Knowledge | A decorator that names the store it decorates and the metadata it scopes it to (`EntityScopedKnowledgeStore`) |
 | `IKnowledgeCatalog` | Knowledge | Document-level metadata, keywords, summaries |
 | `InMemoryKnowledgeCatalog` | Knowledge | In-memory impl |
 | `CatalogAwareKnowledgeStore` | Knowledge | Decorator that auto-updates catalog on ingest |

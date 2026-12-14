@@ -11,7 +11,7 @@ Most demos that call an LLM need a `secrets.json` file in the demo folder.
 Copy the template, fill in your keys, and run:
 
 ```bash
-cp demos/secrets.json.template demos/<Category>/<DemoName>/secrets.json
+cp src/demos/secrets.json.template src/demos/<Category>/<DemoName>/secrets.json
 # edit secrets.json with your keys
 dotnet run --project demos/<Category>/<DemoName>
 ```
@@ -24,7 +24,7 @@ See [`secrets.json.template`](./secrets.json.template) for the full key referenc
 
 | # | Demo | What it shows | Infrastructure needed |
 |---|------|---------------|-----------------------|
-| 01 | [BasicAgentDemo](#basicagentdemo) | Direct LLM calls · capability routing · caching | OpenAI (Anthropic optional) |
+| 01 | [BasicAgentDemo](#basicagentdemo) | Direct LLM calls · capability routing · tools and streaming chat | OpenAI (level 0 needs no key) · BetterStack (level 4) |
 | 01 | [StateMachineDemo](#statemachinedemo) | `AbstractStateMachine` · guards · lifecycle hooks · MQTT transport | None (MQTT optional) |
 | 02 | [AgenticDesignPatternsDemo](#agenticdesignpatternsdemo) | 14 agentic patterns — ReAct, fork/join, sub-flows, streaming, HITL | None (all simulated) |
 | 02 | [ItineraryDemo](#itinerarydemo) | Supervised plan steered live · executable criteria · replanning · attended pauses | OpenAI or Google |
@@ -50,13 +50,15 @@ See [`secrets.json.template`](./secrets.json.template) for the full key referenc
 
 **[`01-foundations/BasicAgentDemo`](./01-foundations/BasicAgentDemo)** · [`README`](./01-foundations/BasicAgentDemo/README.md)
 
-Three progressively richer ways to use Ananke's LLM integration:
+Progressively richer ways to use Ananke, selected with `--level`:
 
-1. **Direct call** — raw `GenerateAsync` with no routing
-2. **Capability routing** — `CapabilityModelRouter` picks the cheapest model that satisfies each request
-3. **Caching** — `CachingAgentModel` wraps any model and memoises identical prompts
+- **0** — pure workflow, no LLM
+- **1** — raw `GenerateAsync` with no routing
+- **2** — `CapabilityModelRouter` picks the cheapest model that satisfies each request
+- **3** — a workflow of `AgentJob`s with tools over that router
+- **4** — streaming chat with tools and OpenTelemetry tracing
 
-**Secrets required:** `OpenAI:ApiKey` (Anthropic optional)
+**Secrets required:** `OpenAI:ApiKey` (levels 1–4); level 4 also `BetterStack:OtlpEndpoint` and `BetterStack:OtlpSourceToken`
 
 ---
 
@@ -249,10 +251,10 @@ Full-stack pet adoption assistant demonstrating advanced Ananke features in a we
 - Token-level SSE streaming with mid-generation interrupts
 - Human-in-the-loop payment: agent pauses at `Payment` phase until `/api/payment` is called
 - Voice and photo input support
-- Runs on OpenAI (`gpt-4.1-mini`) or Google Gemini (`gemini-2.5-flash`) — one config line swap
+- Runs on OpenAI (`gpt-5.4-mini`) or Google Gemini (`gemini-3.5-flash`) — one config line swap
 - Single `docker compose up --build` starts all services
 
-**Secrets required:** `OpenAI:ApiKey` or `Gemini:ApiKey`
+**Secrets required:** `OpenAI:ApiKey` or `Google:ApiKey`
 
 ---
 

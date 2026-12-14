@@ -81,6 +81,26 @@ public class PostgresKeywordSearchTests
         RankOf(spanish, "answer-es").ShouldBeLessThan(RankOf(spanish, "long-common"));
     }
 
+    [TestCase(EnglishQuery)]
+    [TestCase(SpanishQuery)]
+    [TestCase("what is the plan")]
+    [TestCase("plan plan release 7 que")]
+    public async Task SearchAsync_SparseMode_EveryTermScored_GivesTheInMemoryStoresScores(string query)
+    {
+        // Every term counts as rare, so the rows scored are those holding any query term, as in the in-memory store.
+        var store = Store(new PostgresKnowledgeOptions { Table = _table, RareTermShare = 1 });
+        var inMemory = new InMemoryKnowledgeStore(new FixedEmbedder(Vectors, new EmbeddingModelIdentity("test", "fixed", 3)));
+        await inMemory.UpsertAsync(Rows());
+        var options = new SearchOptions { Mode = SearchMode.Sparse, TopK = 1000 };
+
+        var scores = (await store.SearchAsync(query, options)).ToDictionary(r => r.Id, r => r.Score);
+        var expected = (await inMemory.SearchAsync(query, options)).ToDictionary(r => r.Id, r => r.Score);
+
+        scores.Keys.Order(StringComparer.Ordinal).ShouldBe(expected.Keys.Order(StringComparer.Ordinal));
+        foreach (var (id, score) in expected)
+            scores[id].ShouldBe(score, Math.Abs(score) * 1e-5, id);
+    }
+
     [Test]
     public async Task SearchAsync_SparseMode_ScoresOnlyTheRowsHoldingARareTerm()
     {

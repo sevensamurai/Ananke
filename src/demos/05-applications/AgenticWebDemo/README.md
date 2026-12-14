@@ -7,12 +7,12 @@ A minimal ASP.NET Core web application that shows how to embed Ananke into an HT
 ## Quick Start
 
 ```bash
-cd demos/AgenticWebDemo
+cd src/demos/05-applications/AgenticWebDemo
 # Populate secrets.json (see below)
 dotnet run
 ```
 
-Open `http://localhost:5000` in a browser.
+Open `http://localhost:5172` in a browser.
 
 ---
 
@@ -24,7 +24,7 @@ Create `secrets.json`:
 {
   "OpenAI": {
     "ApiKey": "sk-...",
-    "Model": "gpt-4.1-mini"
+    "Model": "gpt-5.4-mini"
   },
   "BetterStack": {
     "OtlpEndpoint": "https://in-otel.logs.betterstack.com",

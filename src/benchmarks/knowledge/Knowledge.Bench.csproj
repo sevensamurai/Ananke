@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Public benchmarks on Ananke's knowledge layer, starting with MultiHop-RAG: retrieval measured with the local
+       embedder and no model call, and a sampled QA pass with a model under a spending limit. Built with the solution,
+       never packed. Data and results stay in .data/, which git ignores. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Ananke.Benchmarks.Knowledge</RootNamespace>
+    <NoWarn>$(NoWarn);ANNKEEXP004</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\Ananke.Orchestration\Ananke.Orchestration.csproj" />
+    <ProjectReference Include="..\..\Ananke.Orchestration.Knowledge\Ananke.Orchestration.Knowledge.csproj" />
+    <ProjectReference Include="..\..\Ananke.Documents\Ananke.Documents.csproj" />
+    <ProjectReference Include="..\..\Ananke.Orchestration.OpenAI\Ananke.Orchestration.OpenAI.csproj" />
+    <ProjectReference Include="..\..\Ananke.Embeddings.Onnx\Ananke.Embeddings.Onnx.csproj" />
+    <ProjectReference Include="..\..\Ananke.Postgres\Ananke.Postgres.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="musique-sample.txt" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Knowledge.Bench.Tests" />
+  </ItemGroup>
+
+</Project>

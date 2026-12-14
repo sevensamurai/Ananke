@@ -1,9 +1,9 @@
 <!-- topic: roadmap, tags: roadmap, versioning, releases, roadmap, open source, Apache-2.0, license, free, commercial -->
 ## Roadmap
 
-### Where We Are — v0.9.3
+### Where We Are — v0.9.4
 
-**0.9.3 is the current release.**
+**0.9.4 is the current release.**
 
 The core framework is feature-complete. Workflows, agents, state machines, empirical
 memory, distributed infrastructure, MCP/A2A interop, observability, design tooling,
@@ -15,15 +15,22 @@ No new functionality is planned before 1.0. The remaining work is:
 - **Minor improvements** — ergonomics, error messages, edge-case handling
 - **Stability** — ensuring public APIs are clean and consistent before they are locked
 
-If you are building on Ananke today, 0.8.x is production-ready for non-critical workloads.
+If you are building on Ananke today, 0.9.4 is production-ready for non-critical workloads.
 The surface area that matters — `IStreamingAgentModel`, `IJob<T>`, `Workflow<T>`,
-`AbstractStateMachine`, `IEmpiricalMemory` — will not change between 0.8.0 and 1.0.
+`AbstractStateMachine`, `IEmpiricalMemory` — stays, with the same roles, through 1.0, but its
+signatures are locked only from 1.0.0: until then a release may still change them, and each change
+is listed under *Breaking changes* in that release's notes. 0.9.0 changed what
+`Workflow<T>.StreamAsync` yields (`WorkflowEvent`, not `WorkflowEvent<TState>`); 0.9.2 took the
+instance state off `AbstractStateMachine` (read `GetStatusAsync(context, ct)`) and moved its store
+keys to `{KeyPrefix}:{MachineName}:{context.Id}`.
 
 **One qualification on "no new functionality".** 0.9.0 does add capability, on purpose: small
 language models, an audit layer, and the enterprise cloud surfaces. Those are additive and do not
 disturb the contracts above. Federation — its CLI, its cloud deployment adapters and the package
 itself — is removed in 0.9.1 rather than carried to 1.0: it had never run against the platforms it
-targeted.
+targeted. 0.9.4 adds a few options to what is there: a request's reasoning effort, Anthropic prompt
+caching and its cache rates, and an interface a knowledge store decorator implements
+(`IKnowledgeStoreDecorator`, experimental). These are additive too.
 
 ---
 
@@ -49,6 +56,7 @@ targeted.
 | **0.9.1** | Fewer packages and a marked plan tier. The Bedrock adapter, the federation packages with their vendor adapters, emulators and `nnke-platform`, the chat platform adapters and `Ananke.Roles` are removed; the plan tier is `[Experimental]` (`ANNKEEXP001`); an agent reply reports why it stopped (`AgentResponse.StopReason`); and the code backlog is fixed. |
 | **0.9.2** | Reliable across servers: state machines, locks and stored values stay correct when several servers share Redis and MQTT and through an outage of either; secure Redis and MQTT connections; `Ananke.Redis` without the AI packages (its checkpoint store is the new `KeyValueCheckpointStore`); better document search on Postgres and Qdrant; GPT-6 and Gemini 4; every package tested as it is installed. |
 | **0.9.3** | Knowledge stores behave the same: the in-memory, Postgres and Qdrant stores read dates, filters, ids and deletes alike, and a delete with an empty filter is refused; weights for the two halves of hybrid search; records that cite their passage, several record types in one store, and records people write kept beside extracted ones; linked knowledge on every store; superseded marks that follow the documents that replace them. |
+| **0.9.4** | Calls checked and charged as they should be, and re-indexes that keep what is stored against a passage: every call of an agent job held to its context limit; cache hits, routed and streamed calls charged what they cost; Claude Haiku 5.5 and Fable 5.2, reasoning effort on a request and Anthropic prompt caching; state machines, workflow hosts, channels and locks that end cleanly; the knowledge stores agreeing on dates, conditional updates and Memgraph edges; chunk ids from a chunk's text, a re-index replacing only its own chunks; published benchmarks of the knowledge layer. |
 | **0.9.\*** | Bug fixes and minor improvements. Most likely the last line before 1.0. |
 | **1.0.0** | API lock — semantic versioning honoured from this point forward. |
 

@@ -88,7 +88,7 @@ using Ananke.AspNetCore.Configuration;
 
 // Register providers (typically in Program.cs)
 AgentModelFactory.RegisterProvider("OpenAI",
-    defaultModel: "gpt-4.1-mini",
+    defaultModel: "gpt-5.6-terra",
     agentFactory: (key, model) => OpenAIChatAgentModel.Create(key, model),
     embeddingFactory: (key, model) => OpenAIEmbeddingModel.Create(key, model));
 
@@ -97,7 +97,7 @@ AgentModelFactory.RegisterProvider("Google",
     agentFactory: (key, model) => GeminiAgentModel.Create(key, model));
 
 // Read from configuration (secrets.json / appsettings.json)
-// { "Provider": "OpenAI", "OpenAI": { "ApiKey": "sk-...", "Model": "gpt-4.1-mini" } }
+// { "Provider": "OpenAI", "OpenAI": { "ApiKey": "sk-...", "Model": "gpt-5.6-terra" } }
 var profile = AgentModelFactory.FromConfiguration(builder.Configuration);
 var agentModel = profile.CreateAgentModel();
 var embedder = profile.CreateEmbeddingModel(); // null if not configured

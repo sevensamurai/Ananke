@@ -87,6 +87,25 @@ public static class MetadataUpdateCases
         stored.Metadata.ShouldContainKey("quote");
     }
 
+    /// <summary>
+    /// A chunk given a key since it was listed, by an update from the same listing, keeps that key and its old values.
+    /// </summary>
+    public static async Task UpdateMetadata_KeyAddedSinceListed_KeepsTheWrite(IListableKnowledgeStore store)
+    {
+        var listed = await UpsertAndListAsync(store);
+        var added = Listed();
+        added["reviewed"] = "true";
+        await store.UpdateMetadataAsync(listed, added);
+
+        await store.UpdateMetadataAsync(listed, Marked);
+
+        var stored = await StoredAsync(store);
+        stored.ShouldNotBeNull();
+        stored.Text.ShouldBe(Text);
+        stored.Metadata.OrderBy(kv => kv.Key, StringComparer.Ordinal)
+            .ShouldBe(added.OrderBy(kv => kv.Key, StringComparer.Ordinal));
+    }
+
     /// <summary>A chunk deleted since it was listed stays deleted.</summary>
     public static async Task UpdateMetadata_DeletedSinceListed_StaysDeleted(IListableKnowledgeStore store)
     {

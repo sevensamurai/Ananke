@@ -200,13 +200,14 @@ analytics beyond flat vector recall.
 |---|---|
 | `DocumentStructureBuilder` | Nodes = documents/chunks; edges = heading hierarchy and cross-references |
 | `EpisodeTrajectoryBuilder` | Nodes = episodes; directed edges = causal or temporal succession |
-| `TagCoOccurrenceBuilder` | Nodes = tags; edges weighted by how often they appear together |
+| `TagCoOccurrenceBuilder` | Nodes = empirical entries and their tags; edges = entry to tag, and between two tags on the same entry, weighted by the tags' weights |
 
 ```csharp
+using Ananke.Abstractions.Graph;
 using Ananke.Learning.Knowledge.Builders;
 
-var graph = await new TagCoOccurrenceBuilder()
-    .BuildAsync(await episodeStore.GetAllAsync());
+IKnowledgeGraph graph = new InMemoryKnowledgeGraph();
+await new TagCoOccurrenceBuilder(memory).BuildAsync(graph);
 ```
 
 ### Graph-Expanded Prediction

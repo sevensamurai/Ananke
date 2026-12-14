@@ -66,9 +66,9 @@ without touching business logic. Concretely:
 - Polly integration provides circuit breakers and custom resilience pipelines
 - OpenTelemetry tracing is emitted automatically for workflows, state transitions, and tool calls
 
-> Ananke is a release candidate (v0.8.x). The core surface area is stable. See the
-> [Roadmap](../about/roadmap.md) for what is complete, what is in progress, and what
-> is planned before 1.0.
+> The current release is 0.9.4, on the way to 1.0. See the
+> [Roadmap](../about/roadmap.md) for what is complete, what can still change before
+> 1.0, and what is planned.
 
 ### Is Ananke open source?
 

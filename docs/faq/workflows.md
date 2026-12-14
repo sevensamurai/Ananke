@@ -83,8 +83,9 @@ with RedLock.net). In tests, use the zero-config `InMemoryDistributedLock`.
 
 ### What is the middleware pipeline?
 
-`IJobMiddleware<T>` lets you intercept every state transition for logging, metrics, validation,
-or custom business rules. Middleware chains compose cleanly and are applied in order.
+`ITransitionMiddleware<C, S, T>` lets you intercept every state transition for logging, metrics,
+validation, or custom business rules. Middleware chains compose cleanly and are applied in order.
+A workflow has the same for its jobs: `IWorkflowJobMiddleware<TState>` wraps every job run.
 
 ### What is circuit breaking?
 

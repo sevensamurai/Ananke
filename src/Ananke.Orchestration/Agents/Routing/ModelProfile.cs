@@ -74,6 +74,18 @@ public sealed record ModelProfile
     public decimal CostPer1KOutputTokens { get; init; }
 
     /// <summary>
+    /// Cost per 1,000 input tokens read from the provider's cache, or <see langword="null"/> to price them at
+    /// <see cref="CostPer1KInputTokens"/>. See <see cref="ModelCostRates.CostPer1KCachedInputTokens"/>.
+    /// </summary>
+    public decimal? CostPer1KCachedInputTokens { get; init; }
+
+    /// <summary>
+    /// Cost per 1,000 input tokens written to the provider's cache, or <see langword="null"/> to price them at
+    /// <see cref="CostPer1KInputTokens"/>. See <see cref="ModelCostRates.CostPer1KCacheWriteTokens"/>.
+    /// </summary>
+    public decimal? CostPer1KCacheWriteTokens { get; init; }
+
+    /// <summary>
     /// Maximum context window in tokens, as a property of the model itself.
     /// </summary>
     /// <remarks>
@@ -122,14 +134,19 @@ public sealed record ModelProfile
 
     /// <summary>
     /// Resolves the cost rates for this model. Uses <see cref="CostPer1KInputTokens"/> and
-    /// <see cref="CostPer1KOutputTokens"/> when set, otherwise falls back to
+    /// <see cref="CostPer1KOutputTokens"/> when set, with <see cref="CostPer1KCachedInputTokens"/> and
+    /// <see cref="CostPer1KCacheWriteTokens"/>, otherwise falls back to
     /// <see cref="CostPer1KTokens"/> for both. Returns <see cref="ModelCostRates.Zero"/>
     /// for local models where all cost properties are <c>0</c>.
     /// </summary>
     public ModelCostRates GetCostRates()
     {
         if (CostPer1KInputTokens != 0 || CostPer1KOutputTokens != 0)
-            return new ModelCostRates(CostPer1KInputTokens, CostPer1KOutputTokens);
+            return new ModelCostRates(CostPer1KInputTokens, CostPer1KOutputTokens)
+            {
+                CostPer1KCachedInputTokens = CostPer1KCachedInputTokens,
+                CostPer1KCacheWriteTokens = CostPer1KCacheWriteTokens
+            };
 
         if (CostPer1KTokens != 0)
             return ModelCostRates.Uniform(CostPer1KTokens);

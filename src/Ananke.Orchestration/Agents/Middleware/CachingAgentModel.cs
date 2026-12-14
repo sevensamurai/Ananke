@@ -13,7 +13,8 @@ namespace Ananke.Orchestration.Agents.Middleware;
 /// <summary>
 /// Decorator that caches non-streaming <see cref="AgentResponse"/> results via
 /// <see cref="IKeyValueDataAdapter"/>. Streaming calls delegate to the inner model
-/// and cache the final assembled response for subsequent non-streaming hits.
+/// and cache the completed response before handing it on; a stream abandoned or cancelled before its
+/// completed response caches nothing.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -23,9 +24,14 @@ namespace Ananke.Orchestration.Agents.Middleware;
 /// </para>
 /// <para>
 /// The cache key is a SHA256 hash of the semantically-relevant parts of the request:
-/// <c>SystemPrompt</c>, <c>Messages</c>, <c>Tools</c>, <c>ResponseFormat</c>, the request's own fields,
+/// <c>SystemPrompt</c>, <c>Messages</c>, <c>Tools</c>, <c>ResponseFormat</c>, <c>MaxOutputTokens</c>,
+/// <c>ReasoningEffort</c>, the request's own fields,
 /// and the model's <c>cacheScope</c>. <c>Metadata</c> and <c>StoreCompletions</c> are excluded because
 /// they do not affect model output.
+/// </para>
+/// <para>
+/// A response served from the cache reports zero usage, no tokens and a cost of zero, since no provider was called;
+/// what is stored keeps the usage the provider reported on the first call.
 /// </para>
 /// <para>
 /// A cache that throws on read or write never fails the call: the read counts as a miss, the
@@ -129,17 +135,19 @@ public sealed class CachingAgentModel : IStreamingAgentModel
             yield break;
         }
 
-        AgentResponse? completed = null;
         await foreach (var chunk in _inner.GenerateStreamAsync(request, ct).ConfigureAwait(false))
         {
-            if (chunk.CompletedResponse is not null)
-                completed = chunk.CompletedResponse;
+            // Stored before the completed chunk is handed on: a caller may stop reading once it has it.
+            // Cancelled by then, the reply is handed on uncached: the provider has answered and charged
+            // for it, and a model wrapping this one counts the call from that chunk.
+            if (chunk.CompletedResponse is { RequiresAction: false } completed)
+            {
+                try { await CacheResponseAsync(cacheKey, completed, ct).ConfigureAwait(false); }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+            }
 
             yield return chunk;
         }
-
-        if (completed is not null && !completed.RequiresAction)
-            await CacheResponseAsync(cacheKey, completed, ct).ConfigureAwait(false);
     }
 
     private static readonly JsonSerializerOptions JsonOptions = new()
@@ -157,6 +165,7 @@ public sealed class CachingAgentModel : IStreamingAgentModel
             request.Tools,
             request.ResponseFormat,
             request.MaxOutputTokens,
+            request.ReasoningEffort,
 #pragma warning disable ANNKEEXP003 // a request's own fields are experimental
             RequestFields = request.RequestFields?
                 .OrderBy(field => field.Key, StringComparer.Ordinal)
@@ -169,7 +178,7 @@ public sealed class CachingAgentModel : IStreamingAgentModel
     }
 
     /// <summary>
-    /// Returns the cached response, or <c>null</c> on a miss. A cache that cannot be read, or an
+    /// Returns the cached response with zero usage, or <c>null</c> on a miss. A cache that cannot be read, or an
     /// entry that cannot be deserialized, is logged as a warning and counts as a miss.
     /// </summary>
     private async Task<AgentResponse?> TryGetCachedAsync(string cacheKey, CancellationToken ct)
@@ -201,8 +210,11 @@ public sealed class CachingAgentModel : IStreamingAgentModel
             return null;
         }
 
-        return entry.Response;
+        return entry.Response with { Usage = CacheHitUsage };
     }
+
+    /// <summary>The usage a cache hit reports: nothing was sent to a provider, so nothing was spent.</summary>
+    private static readonly TokenUsage CacheHitUsage = new() { Cost = 0m };
 
     /// <summary>
     /// Stores the response. A cache that cannot be written is logged as a warning; the response

@@ -1,4 +1,6 @@
 using System.Text.Json;
+using Ananke.Abstractions.Agents;
+using Ananke.Abstractions.Tools;
 using Ananke.Orchestration.Agents;
 using Ananke.Orchestration.Agents.Middleware;
 using Ananke.Orchestration.Jobs;
@@ -13,6 +15,34 @@ namespace Ananke.Orchestration.Tools;
 /// </summary>
 internal static class ToolDispatch
 {
+    /// <summary>
+    /// Runs one call the model asked for: parses its arguments, looks the tool up in
+    /// <paramref name="tools"/> and invokes it, or reports it as unknown through
+    /// <see cref="UnknownTools.ReportAsync"/>. Returns the result, the tool it reached (none when
+    /// the arguments were malformed or the tool is unknown), and whether the arguments were malformed.
+    /// </summary>
+    public static async Task<(ToolResult Result, ToolDefinition? Tool, bool Malformed)> DispatchAsync(
+        AgentToolCall call,
+        IReadOnlyDictionary<string, ToolDefinition> tools,
+        IHallucinationObserver? observer,
+        string? kitName,
+        string agentId,
+        string episodeId,
+        TimeProvider timeProvider,
+        CancellationToken ct,
+        ILogger? logger = null)
+    {
+        if (!TryParseArguments(call.Arguments, call.FunctionName, out var args, out var parseError))
+            return (parseError, null, true);
+
+        if (tools.TryGetValue(call.FunctionName, out var tool))
+            return (await InvokeAsync(tool, args, ct, logger).ConfigureAwait(false), tool, false);
+
+        var unknown = await UnknownTools.ReportAsync(
+            observer, call.FunctionName, kitName, agentId, episodeId, timeProvider, ct).ConfigureAwait(false);
+        return (unknown, null, false);
+    }
+
     /// <summary>
     /// Parses a tool call's raw JSON arguments. Missing or whitespace-only arguments are treated
     /// as none. Arguments that do not parse, or that parse to something other than a JSON object,

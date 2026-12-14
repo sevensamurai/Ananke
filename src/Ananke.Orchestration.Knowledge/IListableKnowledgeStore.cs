@@ -53,10 +53,10 @@ public interface IListableKnowledgeStore : IKnowledgeStore
 /// offset (<c>Z</c>, <c>+hh</c>, <c>+hh:mm</c> or <c>+hhmm</c>, at most 14 hours), within the range of
 /// <see cref="DateTimeOffset"/> in UTC, as <see cref="ReadDate"/> reads it. Any other value, such as <c>infinity</c>,
 /// <c>epoch</c>, <c>today</c> or <c>03/04/2026</c>, is no date, in every store.
-/// <c>QdrantKnowledgeStore</c> lists by Qdrant's datetime index, which reads some values differently: as a date also a
-/// space for the <c>T</c> (<c>2026-03-04 10:00:00</c>), a lowercase <c>t</c> or <c>z</c>, a space before the offset,
-/// more than seven digits of a fraction and a one-digit month or day (<c>2026-3-4</c>); as no date a time without
-/// seconds followed by an offset (<c>2026-03-04T10:00Z</c>).
+/// <c>QdrantKnowledgeStore</c> lists by Qdrant's datetime index. A value the index reads as a date and this doesn't
+/// (<c>2026-03-04 10:00:00</c>, <c>2026-3-4</c>) is listed as no date there too. Only the reverse is left: a time
+/// without seconds followed by an offset (<c>2026-03-04T10:00Z</c>) is a date here and no date to Qdrant's index, so
+/// <c>QdrantKnowledgeStore</c> lists it after the dated chunks and leaves it out under <see cref="Since"/>.
 /// </remarks>
 /// <param name="Key">The metadata key holding each chunk's date.</param>
 /// <param name="Since">When given, only chunks dated at or after it are listed; those without a date are left out.</param>

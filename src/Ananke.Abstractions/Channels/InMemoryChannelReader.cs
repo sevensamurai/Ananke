@@ -69,12 +69,19 @@ public sealed class InMemoryChannelReader<M, A> : IChannelReader<M, A>
     }
 
     /// <inheritdoc />
+    /// <exception cref="InvalidOperationException">
+    /// Called from the consumer while the loop runs: the reader stays undisposed, so a later call disposes it.
+    /// </exception>
     public async ValueTask DisposeAsync()
     {
+        // Refused before the reader is claimed, so a concurrent call from outside the loop is never
+        // the one that returns without disposing.
+        if (Volatile.Read(ref _disposed) == 0)
+            _processor?.ThrowIfDisposeOnLoop();
         if (Interlocked.Exchange(ref _disposed, 1) == 1) return;
 
         if (_processor is not null)
-            await _processor.DisposeAsync();
+            await _processor.DisposeAsync().ConfigureAwait(false);
     }
 
     /// <summary>

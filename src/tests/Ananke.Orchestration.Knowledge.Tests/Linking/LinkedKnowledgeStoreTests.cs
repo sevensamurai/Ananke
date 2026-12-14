@@ -201,7 +201,7 @@ public class LinkedKnowledgeStoreTests
 #pragma warning restore ANNKEEXP004
 
     [Test]
-    public async Task SearchAsync_OverAStoreThatCantList_LooksUpALinkedChunkWithTheCallersMode()
+    public async Task SearchAsync_OverAStoreThatCantList_LooksUpALinkedChunkInDenseMode()
     {
         _inner.VectorResults = [Chunk("a", 0.9f)];
         _inner.ById["b"] = Chunk("b", 0.1f);
@@ -212,9 +212,60 @@ public class LinkedKnowledgeStoreTests
 
         results.Select(r => r.Id).ShouldBe(["a", "b"]);
         var lookup = _inner.Searches.Single(o => o?.Filter?.ContainsKey("id") == true)!;
-        lookup.Mode.ShouldBe(SearchMode.Hybrid);
-        lookup.KeywordWeight.ShouldBe(2);
+        lookup.Mode.ShouldBe(SearchMode.Dense);
         lookup.TopK.ShouldBe(1);
+    }
+
+    private static IEnumerable<SearchOptions> ByTermsOnly() =>
+    [
+        new SearchOptions { Mode = SearchMode.Sparse },
+        new SearchOptions { Mode = SearchMode.Hybrid, DenseWeight = 0 },
+    ];
+
+    [TestCaseSource(nameof(ByTermsOnly))]
+    public async Task SearchAsync_ByTermsOverAStoreThatCantList_ReturnsALinkedChunkSharingNoTermWithTheQuery(SearchOptions options)
+    {
+        var inner = new InMemoryKnowledgeStore(new InMemoryEmbedder());
+        await inner.UpsertAsync([
+            new KnowledgeDocument { Id = "a", Text = "alpha", Metadata = new Dictionary<string, string>() },
+            new KnowledgeDocument { Id = "b", Text = "beta", Metadata = new Dictionary<string, string>() }]);
+        await _graph.AddLinkAsync("a", "b", "extends");
+        var linked = new LinkedKnowledgeStore(new CantList(inner), _graph);
+
+        var results = await linked.SearchAsync("alpha", options);
+
+        results.Select(r => r.Id).ShouldBe(["a", "b"]);
+    }
+
+    [TestCaseSource(nameof(ByTermsOnly))]
+    public async Task SearchAsync_ByTermsOverAStoreThatCantList_LeavesOutALinkedChunkOutsideTheCallersFilter(SearchOptions options)
+    {
+        var inner = new InMemoryKnowledgeStore(new InMemoryEmbedder());
+        await inner.UpsertAsync([
+            new KnowledgeDocument { Id = "a", Text = "alpha", Metadata = new Dictionary<string, string> { ["tenant"] = "t1" } },
+            new KnowledgeDocument { Id = "b", Text = "beta", Metadata = new Dictionary<string, string> { ["tenant"] = "t1" } },
+            new KnowledgeDocument { Id = "c", Text = "gamma", Metadata = new Dictionary<string, string> { ["tenant"] = "t2" } }]);
+        await _graph.AddLinkAsync("a", "b", "extends");
+        await _graph.AddLinkAsync("a", "c", "extends");
+        var linked = new LinkedKnowledgeStore(new CantList(inner), _graph);
+
+        var results = await linked.SearchAsync("alpha", options with { Filter = new KnowledgeFilter { ["tenant"] = "t1" } });
+
+        results.Select(r => r.Id).ShouldBe(["a", "b"]);
+    }
+
+    [Test]
+    public async Task SearchAsync_ByTermsOverAStoreThatCantListOrSearchDense_LooksUpALinkedChunkByTerms()
+    {
+        _inner.VectorResults = [Chunk("a", 0.9f)];
+        _inner.ById["b"] = Chunk("b", 0.1f);
+        await _graph.AddLinkAsync("a", "b", "extends");
+        var linked = new LinkedKnowledgeStore(new TermsOnly(_inner), _graph);
+
+        var results = await linked.SearchAsync("query", new SearchOptions { Mode = SearchMode.Sparse });
+
+        results.Select(r => r.Id).ShouldBe(["a", "b"]);
+        _inner.Searches.Where(o => o?.Filter?.ContainsKey("id") == true).ShouldAllBe(o => o!.Mode == SearchMode.Sparse);
     }
 
     [Test]
@@ -536,6 +587,30 @@ public class LinkedKnowledgeStoreTests
             inner.UpdateMetadataAsync(listed, metadata, ct);
     }
 #pragma warning restore ANNKEEXP004
+
+    /// <summary>A store that searches but can't list.</summary>
+    private sealed class CantList(InMemoryKnowledgeStore inner) : IKnowledgeStore
+    {
+        public Task<IReadOnlyList<KnowledgeChunk>> SearchAsync(string query, SearchOptions? options = null, CancellationToken ct = default) =>
+            inner.SearchAsync(query, options, ct);
+
+        public Task UpsertAsync(IEnumerable<KnowledgeDocument> documents, CancellationToken ct = default) => inner.UpsertAsync(documents, ct);
+
+        public Task DeleteAsync(KnowledgeFilter filter, CancellationToken ct = default) => inner.DeleteAsync(filter, ct);
+    }
+
+    /// <summary>A store that can't list and searches by terms only, as a store that can't search a mode throws.</summary>
+    private sealed class TermsOnly(IKnowledgeStore inner) : IKnowledgeStore
+    {
+        public Task<IReadOnlyList<KnowledgeChunk>> SearchAsync(string query, SearchOptions? options = null, CancellationToken ct = default) =>
+            (options?.Mode ?? SearchMode.Dense) == SearchMode.Sparse
+                ? inner.SearchAsync(query, options, ct)
+                : throw new NotSupportedException("Searches by terms only.");
+
+        public Task UpsertAsync(IEnumerable<KnowledgeDocument> documents, CancellationToken ct = default) => inner.UpsertAsync(documents, ct);
+
+        public Task DeleteAsync(KnowledgeFilter filter, CancellationToken ct = default) => inner.DeleteAsync(filter, ct);
+    }
 
     /// <summary>A store that lists but ignores every delete.</summary>
 #pragma warning disable ANNKEEXP004 // implements the experimental listing

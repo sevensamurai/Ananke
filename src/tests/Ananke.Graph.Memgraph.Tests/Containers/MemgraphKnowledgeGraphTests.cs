@@ -1,4 +1,5 @@
 using Ananke.Abstractions.Graph;
+using Ananke.Abstractions.Graph.Algorithms;
 using Ananke.Graph.Abstractions;
 using Ananke.Graph.Memgraph;
 using Shouldly;
@@ -125,6 +126,40 @@ public class MemgraphKnowledgeGraphTests
         var neighbors = await _graph.NeighborsAsync(a.Id, relation: "tagged");
         neighbors.ShouldNotBeEmpty();
         neighbors[0].Weight.ShouldBeGreaterThan(0f);
+    }
+
+    [Test]
+    public Task Neighbors_FromEitherEnd_CarryNodeIdsInStoredDirection() =>
+        EdgeEndpointChecks.NeighborsCarryNodeIdsInStoredDirectionAsync(_graph);
+
+    [Test]
+    public async Task NeighborsAsync_WalkedBreadthFirstOverIncomingAndOutgoingEdges_ReachesWhatInMemoryReaches()
+    {
+        // a -> b <- c, b -> d: from a, c is reached only through an edge coming into b.
+        var ids = Enumerable.Range(0, 4).Select(_ => $"test-{Guid.NewGuid():N}").ToArray();
+        (int From, int To)[] links = [(0, 1), (2, 1), (1, 3)];
+        var inMemory = new InMemoryKnowledgeGraph();
+        foreach (var graph in (IKnowledgeGraph[])[_graph, inMemory])
+        {
+            foreach (var id in ids)
+                await graph.UpsertNodeAsync(new GraphNode { Id = id, Kind = "entry" });
+            foreach (var (from, to) in links)
+                await graph.UpsertEdgeAsync(new GraphEdge
+                {
+                    FromId = ids[from],
+                    ToId = ids[to],
+                    Relation = "LINKS",
+                    Provenance = EdgeProvenance.Extracted,
+                });
+        }
+
+        foreach (var seed in ids)
+        {
+            var expected = await BreadthFirstExpansion.ExpandAsync(inMemory, [seed], hops: 3, maxNodes: 100);
+            var reached = await BreadthFirstExpansion.ExpandAsync(_graph, [seed], hops: 3, maxNodes: 100);
+            expected.Count.ShouldBe(ids.Length);
+            reached.Select(n => n.Id).ShouldBe(expected.Select(n => n.Id), ignoreOrder: true);
+        }
     }
 
     [Test]

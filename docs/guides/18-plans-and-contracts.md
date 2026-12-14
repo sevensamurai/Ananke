@@ -244,15 +244,16 @@ var runner = new PlanNodeAgentRunner(new PlanNodeAgentOptions
 {
     Model = model,
     Persona = "You are a senior engineer delivering one work item.",
-    Oracle = "self-reported",
-    OnReport = (context, report) => Console.WriteLine($"{context.Node.Id}: {report.Summary}")
+    Oracle = "self-reported"
 });
 
 var result = await executor.ExecuteAsync(planId, runner.AsRunner());
 ```
 
 The node answers in a `PlanNodeReport`: a `Summary`, and an `Operation` — the change it proposes
-making to the world.
+making to the world. When the executor runs inside a workflow, a report with a summary or findings
+also reaches that workflow's event stream as `PlanNodeReported` (see the plan events below); run on
+its own, as here, the executor has no stream to report to.
 
 **It reports no verdict, no dispute and no question**, because a step is the one seat with no standing
 to classify its own outcome. Whether a criterion holds is decided by something that did not do the

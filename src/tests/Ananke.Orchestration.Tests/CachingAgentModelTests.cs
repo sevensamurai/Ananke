@@ -101,6 +101,66 @@ public class CachingAgentModelTests
         _inner.StreamCallCount.ShouldBe(2);
     }
 
+    // ── Usage: a cache hit reports zero ─────────────────────────
+
+    private static readonly TokenUsage ProviderUsage = new() { InputTokens = 120, OutputTokens = 30, Cost = 0.25m };
+
+    [Test]
+    public async Task GenerateAsync_CacheHit_ReportsZeroUsageWhereTheFirstCallReportedTheProvidersUsage()
+    {
+        var inner = new CountingModel("hello world", usage: ProviderUsage);
+        var caching = new CachingAgentModel(inner, _cache, TimeSpan.FromMinutes(5));
+        var request = MakeRequest("What?");
+
+        var first = await caching.GenerateAsync(request);
+        var hit = await caching.GenerateAsync(request);
+
+        first.Usage.ShouldBe(ProviderUsage);
+        hit.Text.ShouldBe("hello world");
+        hit.Usage.ShouldNotBeNull();
+        hit.Usage.TotalTokens.ShouldBe(0);
+        hit.Usage.Cost.ShouldBe(0m);
+    }
+
+    [Test]
+    public async Task GenerateStreamAsync_CacheHit_ReportsZeroUsageWhereTheFirstCallReportedTheProvidersUsage()
+    {
+        var inner = new CountingModel("hello world", usage: ProviderUsage);
+        var caching = new CachingAgentModel(inner, _cache, TimeSpan.FromMinutes(5));
+        var request = MakeRequest("Stream this");
+
+        var first = await CollectCompleted(caching.GenerateStreamAsync(request));
+        var hit = await CollectCompleted(caching.GenerateStreamAsync(request));
+
+        first.Usage.ShouldBe(ProviderUsage);
+        hit.Text.ShouldBe("hello world");
+        hit.Usage.ShouldNotBeNull();
+        hit.Usage.TotalTokens.ShouldBe(0);
+        hit.Usage.Cost.ShouldBe(0m);
+        inner.StreamCallCount.ShouldBe(1);
+    }
+
+#pragma warning disable ANNKEEXP004 // SpendingLimit is experimental
+    [Test]
+    public async Task GenerateAsync_TwoIdenticalCallsUnderASpendingLimit_ChargedOnce()
+    {
+        var inner = new CountingModel("hello world", usage: ProviderUsage);
+        var limit = new SpendingLimit(maxCost: 1m);
+        var model = new CachingAgentModel(inner, _cache, TimeSpan.FromMinutes(5)).WithSpendingLimit(limit);
+        var request = MakeRequest("What?");
+
+        await model.GenerateAsync(request);
+        limit.Spent.ShouldBe(0.25m);
+        limit.Tokens.ShouldBe(150);
+
+        await model.GenerateAsync(request);
+        limit.Spent.ShouldBe(0.25m);
+        limit.Tokens.ShouldBe(150);
+        limit.UnpricedCalls.ShouldBe(0);
+        inner.GenerateCallCount.ShouldBe(1);
+    }
+#pragma warning restore ANNKEEXP004
+
     // ── Tool-call responses not cached ───────────────────────────
 
     [Test]
@@ -143,6 +203,73 @@ public class CachingAgentModelTests
         chunks.ShouldBe(["hello world"]);
         _inner.StreamCallCount.ShouldBe(1);
     }
+
+    // ── Streaming: wrapped in .Streamed() ────────────────────────
+
+    [Test]
+    public async Task GenerateAsync_WrappedInStreamed_TwoIdenticalRequestsCallTheProviderOnce()
+    {
+        var model = new CachingAgentModel(_inner, _cache, TimeSpan.FromMinutes(5)).Streamed();
+        var request = MakeRequest("Stream this");
+
+        var first = await model.GenerateAsync(request);
+        var second = await model.GenerateAsync(request);
+
+        first.Text.ShouldBe("hello world");
+        second.Text.ShouldBe("hello world");
+        _inner.StreamCallCount.ShouldBe(1);
+    }
+
+    [Test]
+    public async Task GenerateStreamAsync_ToolCallResponse_NotCached()
+    {
+        var toolModel = new CountingModel("text", withToolCalls: true);
+        var caching = new CachingAgentModel(toolModel, _cache, TimeSpan.FromMinutes(5));
+        var request = MakeRequest("Use a tool");
+
+        (await CollectCompleted(caching.GenerateStreamAsync(request))).RequiresAction.ShouldBeTrue();
+        await CollectCompleted(caching.GenerateStreamAsync(request));
+
+        toolModel.StreamCallCount.ShouldBe(2);
+    }
+
+    [Test]
+    public async Task GenerateStreamAsync_AbandonedBeforeCompletedChunk_CachesNothing()
+    {
+        var recording = new RecordingCache();
+        var caching = new CachingAgentModel(_inner, recording, TimeSpan.FromMinutes(5));
+
+        await foreach (var chunk in caching.GenerateStreamAsync(MakeRequest("Stream this")))
+        {
+            chunk.TextDelta.ShouldBe("hello");
+            break;
+        }
+
+        recording.Expiries.ShouldBeEmpty();
+    }
+
+#pragma warning disable ANNKEEXP004 // SpendingLimit is experimental
+    [Test]
+    public async Task GenerateStreamAsync_CancelledBeforeTheCompletedChunk_HandsItOnAndIsCharged()
+    {
+        var inner = new CountingModel("hello world", usage: ProviderUsage);
+        var recording = new RecordingCache();
+        var limit = new SpendingLimit(maxCost: 1m);
+        var model = new CachingAgentModel(inner, recording, TimeSpan.FromMinutes(5)).WithSpendingLimit(limit);
+        using var cts = new CancellationTokenSource();
+
+        AgentResponse? completed = null;
+        await foreach (var chunk in model.GenerateStreamAsync(MakeRequest("Stream this"), cts.Token))
+        {
+            await cts.CancelAsync(); // the provider has answered by the time the reply is cached
+            completed = chunk.CompletedResponse ?? completed;
+        }
+
+        completed.ShouldNotBeNull().Text.ShouldBe("hello world");
+        limit.Spent.ShouldBe(0.25m);
+        recording.Expiries.ShouldBeEmpty();
+    }
+#pragma warning restore ANNKEEXP004
 
     // ── System prompt affects cache key ──────────────────────────
 
@@ -344,6 +471,14 @@ public class CachingAgentModelTests
         return deltas;
     }
 
+    private static async Task<AgentResponse> CollectCompleted(IAsyncEnumerable<AgentStreamChunk> stream)
+    {
+        AgentResponse? completed = null;
+        await foreach (var chunk in stream)
+            completed = chunk.CompletedResponse ?? completed;
+        return completed.ShouldNotBeNull();
+    }
+
     /// <summary>
     /// Cache whose reads or writes throw, as a store that cannot be reached does; otherwise every
     /// read returns <c>storedValue</c> and writes are dropped.
@@ -418,7 +553,7 @@ public class CachingAgentModelTests
     /// <summary>
     /// Fake model that counts invocations and returns a fixed response.
     /// </summary>
-    private sealed class CountingModel(string text, bool withToolCalls = false) : IStreamingAgentModel
+    private sealed class CountingModel(string text, bool withToolCalls = false, TokenUsage? usage = null) : IStreamingAgentModel
     {
         public int GenerateCallCount { get; private set; }
         public int StreamCallCount { get; private set; }
@@ -431,7 +566,8 @@ public class CachingAgentModelTests
                 Text = text,
                 ToolCalls = withToolCalls
                     ? [new AgentToolCall("tc1", "doStuff", "{}")]
-                    : null
+                    : null,
+                Usage = usage
             });
         }
 
@@ -458,7 +594,8 @@ public class CachingAgentModelTests
                     Text = full.ToString(),
                     ToolCalls = withToolCalls
                         ? [new AgentToolCall("tc1", "doStuff", "{}")]
-                        : null
+                        : null,
+                    Usage = usage
                 }
             };
         }

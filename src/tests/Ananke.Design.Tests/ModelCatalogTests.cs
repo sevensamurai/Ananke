@@ -1,3 +1,4 @@
+using System.Reflection;
 using Ananke.Abstractions.Agents;
 using Shouldly;
 
@@ -13,6 +14,9 @@ public sealed class ModelCatalogTests
     [TestCase("anthropic", "claude-haiku-4-5")]
     [TestCase("anthropic", "claude-sonnet-5")]
     [TestCase("anthropic", "claude-fable-5")]
+    [TestCase("anthropic", "claude-fable-5-1")]
+    [TestCase("anthropic", "claude-fable-5-2")]
+    [TestCase("anthropic", "claude-haiku-5-5")]
     [TestCase("openai", "gpt-5.4")]
     [TestCase("openai", "gpt-5.5")]
     [TestCase("openai", "gpt-5.6-sol")]
@@ -50,6 +54,7 @@ public sealed class ModelCatalogTests
     // ── Ambiguous family names ───────────────────────────────────────
 
     [TestCase("anthropic", "sonnet")]
+    [TestCase("anthropic", "haiku")]
     [TestCase("google", "flash")]
     [TestCase("google", "gemini")]
     public void Ambiguous_family_is_invalid_with_suggestions(string provider, string model)
@@ -68,18 +73,12 @@ public sealed class ModelCatalogTests
         result.Suggestions.ShouldContain(Models.Anthropic.Sonnet5);
     }
 
-    // ── Haiku family is single-version again after claude-3-5-haiku was retired ──
-
     [Test]
-    public void Haiku_with_single_version_is_not_ambiguous()
+    public void Haiku_suggests_haiku45_and_haiku55()
     {
-        // "haiku" briefly became ambiguous once claude-haiku-4-5 joined claude-3-5-haiku in the
-        // catalog (see Phase 3.2). claude-3-5-haiku has since been retired and removed entirely,
-        // leaving claude-haiku-4-5 as the only version again — not ambiguous, but still not a
-        // known model itself (the known model is "claude-haiku-4-5", not "haiku").
         var result = ModelCatalog.Validate("anthropic", "haiku");
-        result.IsValid.ShouldBeTrue();
-        result.Message.ShouldNotBeNull(); // warning: not in catalog
+        result.Suggestions.ShouldContain(Models.Anthropic.Haiku45);
+        result.Suggestions.ShouldContain(Models.Anthropic.Haiku55);
     }
 
     // No test exercises ModelStatus.Retired end-to-end: a Retired model is removed from the
@@ -139,6 +138,62 @@ public sealed class ModelCatalogTests
         models.ShouldContain(Models.Anthropic.Sonnet5);
         models.ShouldContain(Models.Anthropic.Fable5);
         models.ShouldContain(Models.Anthropic.Haiku45);
+        models.ShouldContain(Models.Anthropic.Haiku55);
+        models.ShouldContain(Models.Anthropic.Fable52);
+    }
+
+    private static IEnumerable<TestCaseData> ProviderClasses() =>
+    [
+        new TestCaseData("openai", typeof(Models.OpenAI)).SetArgDisplayNames("openai"),
+        new TestCaseData("anthropic", typeof(Models.Anthropic)).SetArgDisplayNames("anthropic"),
+        new TestCaseData("google", typeof(Models.Google)).SetArgDisplayNames("google"),
+    ];
+
+    [TestCaseSource(nameof(ProviderClasses))]
+    public void GetModels_lists_every_string_constant_of_the_providers_Models_class(string provider, Type models)
+    {
+        var constants = models.GetFields(BindingFlags.Public | BindingFlags.Static)
+            .Where(f => f.IsLiteral && f.FieldType == typeof(string))
+            .Select(f => (string)f.GetRawConstantValue()!)
+            .Distinct()
+            .ToList();
+        constants.ShouldNotBeEmpty();
+
+        ModelCatalog.GetModels(provider).ShouldBe(constants, ignoreOrder: true);
+    }
+
+    // Every model id of today's Models constants, written out by hand. A constant added later is an
+    // extra GetModels may list; a constant removed (a retired model) leaves this list in the same change.
+    private static readonly Dictionary<string, string[]> HandWrittenKnownModels = new()
+    {
+        ["openai"] =
+        [
+            "gpt-4.1", "gpt-4.1-mini", "gpt-4o", "gpt-4o-mini", "o3", "gpt-5", "gpt-5-mini", "gpt-5-nano",
+            "gpt-5.2", "gpt-5.4", "gpt-5.4-mini", "gpt-5.4-nano", "gpt-5.5",
+            "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna", "gpt-6-sol", "gpt-6-luna", "gpt-6-astra",
+            "gpt-6.1-sol", "gpt-6.1-terra", "gpt-6.2-sol", "gpt-6.2-astra",
+        ],
+        ["anthropic"] =
+        [
+            "claude-opus-4-8", "claude-sonnet-4-6", "claude-haiku-4-5", "claude-sonnet-5", "claude-opus-5",
+            "claude-fable-5", "claude-sonnet-5-5", "claude-opus-5-5", "claude-fable-5-1", "claude-haiku-5-5",
+            "claude-fable-5-2",
+        ],
+        ["google"] =
+        [
+            "gemini-3.1-pro-preview", "gemini-3.1-flash-image", "gemini-3.1-flash-lite", "gemini-3.5-flash",
+            "gemini-3.5-flash-lite", "gemini-3.6-flash", "gemini-3.7-flash", "gemini-3.8-flash",
+            "gemini-4-carbon", "gemini-4-argon", "gemini-4-hydrogen", "gemma-4", "lyria-3",
+            "gemini-2.5-pro", "gemini-2.5-flash",
+        ],
+    };
+
+    [TestCase("openai")]
+    [TestCase("anthropic")]
+    [TestCase("google")]
+    public void GetModels_keeps_every_model_of_the_hand_written_list_it_replaced(string provider)
+    {
+        HandWrittenKnownModels[provider].ShouldBeSubsetOf(ModelCatalog.GetModels(provider));
     }
 
     [Test]

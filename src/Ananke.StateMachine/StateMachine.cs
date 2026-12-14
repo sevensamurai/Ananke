@@ -27,7 +27,8 @@ public interface IStateMachine<S, T>
     /// Abandons the wait for the serialization gate. Transitions are gate-serialized, so a caller
     /// can otherwise be blocked indefinitely behind an in-flight transition with no way out. The
     /// builder's guards get it too; its actions get <see cref="CancellationToken.None"/>, as they
-    /// run once the old state's work is cancelled.
+    /// run once the old state's work is cancelled. An interrupt handler gets it: one that throws
+    /// on it fails the transition after the old state's work is cancelled, and the state stays old.
     /// </param>
     Task<TransitionResult<S>> FireAsync(T transition, object? payload = null, CancellationToken ct = default);
 
@@ -163,7 +164,7 @@ public sealed class StateMachine<S, T> : IStateMachine<S, T>, IDisposable
 
     /// <summary>
     /// Registers a callback invoked when an interrupt transition succeeds.
-    /// The callback receives the payload passed to <see cref="FireAsync"/> and
+    /// The callback receives the payload and the token passed to <see cref="FireAsync"/> and
     /// runs after the old state's work is cancelled, before the new state's work starts.
     /// </summary>
     public StateMachine<S, T> OnInterrupt(Func<object?, CancellationToken, Task> handler)
@@ -336,52 +337,71 @@ public sealed class StateMachine<S, T> : IStateMachine<S, T>, IDisposable
         _transitionBridge = bridge;
         _currentWork = bridge.Task;
 
-        // Cancel current state's background work
-        CancelCurrentWork(oldWork);
-
-        // Builder-level OnExit (lightweight, synchronous hooks)
-        if (_builder.StateConfigs.TryGetValue(previousState, out var exitStateConfig)
-            && exitStateConfig.OnExitAction is not null)
-            await exitStateConfig.OnExitAction(Context, CancellationToken.None).ConfigureAwait(false);
-
-        // Machine-level OnExit
-        if (_stateExitWork.TryGetValue(previousState, out var exitWork))
-            await exitWork().ConfigureAwait(false);
-
-        // ── Deliver interrupt payload ────────────────────────────
-        if (config.IsInterrupt && _onInterrupt is not null)
-            await _onInterrupt(payload, default).ConfigureAwait(false);
-
-        // ── Transition ───────────────────────────────────────────
-        CurrentState = resolvedFinalState;
-
-        // After-transition action (may modify final state)
-        if (config.AfterTransitionAction is not null)
+        // An action that throws still resolves the bridge, so CurrentWork never stays on a task that
+        // never completes; the exception reaches the FireAsync caller.
+        var transitioned = false;
+        try
         {
-            var actionResult = await config.AfterTransitionAction(Context, CancellationToken.None).ConfigureAwait(false);
-            if (!EqualityComparer<S>.Default.Equals(actionResult, resolvedFinalState))
-                CurrentState = actionResult;
+            // Cancel current state's background work
+            CancelCurrentWork(oldWork);
+
+            // Builder-level OnExit (lightweight, synchronous hooks)
+            if (_builder.StateConfigs.TryGetValue(previousState, out var exitStateConfig)
+                && exitStateConfig.OnExitAction is not null)
+                await exitStateConfig.OnExitAction(Context, CancellationToken.None).ConfigureAwait(false);
+
+            // Machine-level OnExit
+            if (_stateExitWork.TryGetValue(previousState, out var exitWork))
+                await exitWork().ConfigureAwait(false);
+
+            // ── Deliver interrupt payload ────────────────────────────
+            if (config.IsInterrupt && _onInterrupt is not null)
+                await _onInterrupt(payload, ct).ConfigureAwait(false);
+
+            // ── Transition ───────────────────────────────────────────
+            CurrentState = resolvedFinalState;
+            transitioned = true;
+
+            // After-transition action (may modify final state)
+            if (config.AfterTransitionAction is not null)
+            {
+                var actionResult = await config.AfterTransitionAction(Context, CancellationToken.None).ConfigureAwait(false);
+                if (!EqualityComparer<S>.Default.Equals(actionResult, resolvedFinalState))
+                    CurrentState = actionResult;
+            }
+
+            // ── Enter new state ──────────────────────────────────────
+
+            // Builder-level OnEnter (lightweight, synchronous hooks)
+            if (_builder.StateConfigs.TryGetValue(CurrentState, out var enterStateConfig)
+                && enterStateConfig.OnEnterAction is not null)
+                await enterStateConfig.OnEnterAction(Context, CancellationToken.None).ConfigureAwait(false);
+
+            // Machine-level OnEnter (background, cancellable work)
+            StartStateWork(CurrentState);
         }
+        catch when (!transitioned)
+        {
+            // The state did not change, so the interrupt stack goes back to what it was: a failed
+            // interrupt leaves nothing to resume, and a failed resume keeps the state to resume to.
+            if (config.IsInterrupt)
+                _interruptStack.RemoveAt(_interruptStack.Count - 1);
+            else if (config.IsResume)
+                _interruptStack.Add(resolvedFinalState);
+            throw;
+        }
+        finally
+        {
+            // If StartStateWork didn't assign real work, clear the bridge
+            // so CurrentWork returns null (idle state).
+            if (_currentWork == bridge.Task)
+                _currentWork = null;
 
-        // ── Enter new state ──────────────────────────────────────
-
-        // Builder-level OnEnter (lightweight, synchronous hooks)
-        if (_builder.StateConfigs.TryGetValue(CurrentState, out var enterStateConfig)
-            && enterStateConfig.OnEnterAction is not null)
-            await enterStateConfig.OnEnterAction(Context, CancellationToken.None).ConfigureAwait(false);
-
-        // Machine-level OnEnter (background, cancellable work)
-        StartStateWork(CurrentState);
-
-        // If StartStateWork didn't assign real work, clear the bridge
-        // so CurrentWork returns null (idle state).
-        if (_currentWork == bridge.Task)
-            _currentWork = null;
-
-        // Resolve the bridge — observers that awaited the bridge task
-        // will now re-read CurrentWork and find the real work (or null).
-        _transitionBridge = null;
-        bridge.TrySetCanceled();
+            // Resolve the bridge — observers that awaited the bridge task
+            // will now re-read CurrentWork and find the real work (or null).
+            _transitionBridge = null;
+            bridge.TrySetCanceled();
+        }
 
         return new TransitionResult<S>
         {

@@ -107,7 +107,7 @@ using OpenAI.Chat;
 
 // Create an LLM model
 IStreamingAgentModel model = new OpenAIChatAgentModel(
-    new ChatClient("gpt-4.1-mini", new ApiKeyCredential("your-api-key")));
+    new ChatClient("gpt-5.6-terra", new ApiKeyCredential("your-api-key")));
 
 // Build a streaming chat workflow
 var messages = new List<AgentMessage> { AgentMessage.User("What is the capital of France?") };

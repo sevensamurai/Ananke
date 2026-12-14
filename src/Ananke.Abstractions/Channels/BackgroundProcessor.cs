@@ -195,4 +195,7 @@ public sealed class BackgroundProcessor<T, A> : IAsyncDisposable
 
     /// <inheritdoc cref="BackgroundProcessor{T}.DisposeAsync"/>
     public ValueTask DisposeAsync() => _loop.DisposeAsync();
+
+    /// <summary>Throws what <see cref="DisposeAsync"/> throws when called from the loop, without disposing.</summary>
+    internal void ThrowIfDisposeOnLoop() => _loop.ThrowIfOnLoop(nameof(DisposeAsync));
 }

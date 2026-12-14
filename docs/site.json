@@ -42,6 +42,10 @@
                     "path": "reference/features.md"
                 },
                 {
+                    "title": "Knowledge Benchmarks",
+                    "path": "benchmarks.md"
+                },
+                {
                     "title": "Tools Reference",
                     "path": "reference/tools-reference.md"
                 },
@@ -174,6 +178,20 @@
                         "capabilities",
                         "feature list",
                         "index"
+                    ]
+                },
+                {
+                    "title": "Knowledge Benchmarks",
+                    "path": "benchmarks.md",
+                    "tags": [
+                        "benchmarks",
+                        "knowledge",
+                        "retrieval",
+                        "RAG",
+                        "MultiHop-RAG",
+                        "MuSiQue",
+                        "BEIR",
+                        "Cognee"
                     ]
                 },
                 {

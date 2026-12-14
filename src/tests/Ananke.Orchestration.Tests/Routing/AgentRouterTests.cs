@@ -174,6 +174,69 @@ public class AgentRouterTests
         ex.RuleName.ShouldBe("rule");
     }
 
+    [Test]
+    public async Task RouteAsync_AToolReturnsAFatalResult_NoFurtherToolRoundAndTheChoiceIsAskedWithoutTools()
+    {
+        var calls = 0;
+        var kit = new ToolKit("k").AddTool("lookup", "lookup", () =>
+        {
+            calls++;
+            return ToolResult.Fatal("gone");
+        });
+        var model = new ScriptedAgentModel(
+            ScriptedAgentModel.Call("c1", "lookup", "{}"),
+            ScriptedAgentModel.Say("JobB"));
+
+        var result = await BuildToolRouter(model, kit).RouteAsync("state", CancellationToken.None);
+
+        result.ShouldBe("JobB");
+        calls.ShouldBe(1);
+        model.Requests.Count.ShouldBe(2);
+        model.Requests[0].Tools.ShouldNotBeNull().ShouldNotBeEmpty();
+        model.Requests[^1].Tools.ShouldBeNull();
+        model.Requests[^1].Messages[^1].Content.ShouldNotBeNull().ShouldContain("JobA, JobB");
+    }
+
+    [Test]
+    public async Task RouteAsync_AModelThatKeepsCallingToolsPastTheRoundLimit_IsAskedWithoutToolsAndItsAnswerIsMatched()
+    {
+        var calls = 0;
+        var kit = new ToolKit("k").AddTool("lookup", "lookup", () =>
+        {
+            calls++;
+            return ToolResult.Ok("found");
+        });
+        var model = new ScriptedAgentModel(
+            ScriptedAgentModel.Call("c1", "lookup", "{}"),
+            ScriptedAgentModel.Call("c2", "lookup", "{}"),
+            ScriptedAgentModel.Call("c3", "lookup", "{}"),
+            ScriptedAgentModel.Call("c4", "lookup", "{}"),
+            ScriptedAgentModel.Say("JobA"));
+
+        var router = new AgentRouter<string>.Builder(model)
+            .WithPrompt(s => s)
+            .WithOptions("JobA", "JobB")
+            .WithTools(kit)
+            .WithMaxToolRounds(1)
+            .WithMaxRoutingRetries(2)
+            .Build();
+
+        var result = await router.RouteAsync("state", CancellationToken.None);
+
+        result.ShouldBe("JobA");
+        calls.ShouldBe(1);
+        model.Requests.Count.ShouldBe(5);
+        model.Requests.Skip(2).ShouldAllBe(r => r.Tools == null);
+        // The call made at the limit is answered, not left open, before the choice is asked for.
+        // The requests share one message list, so the order within it is what was sent.
+        var sent = model.Requests[2].Messages;
+        var stub = sent.Single(m => m.ToolCallId == "c2");
+        stub.Content.ShouldNotBeNull().ShouldContain("Not executed");
+        var ask = sent.First(m => m.Content?.Contains("tool-call limit", StringComparison.Ordinal) == true
+            && m.ToolCallId is null);
+        sent.ToList().IndexOf(stub).ShouldBeLessThan(sent.ToList().IndexOf(ask));
+    }
+
     // ── Helpers ───────────────────────────────────────────────────────────────
 
     private static AgentRouter<string> BuildToolRouter(IAgentModel model, ToolKit kit) =>

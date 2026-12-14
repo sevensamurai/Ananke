@@ -50,7 +50,7 @@ Re-uses the same `CarEngineStateMachine` and `CarContext` over a real MQTT broke
 ### Sections 1–3 (no broker required)
 
 ```bash
-dotnet run --project demos/StateMachineDemo
+dotnet run --project src/demos/01-foundations/StateMachineDemo
 ```
 
 ### Sections 1–4 (MQTT broker required)
@@ -58,19 +58,19 @@ dotnet run --project demos/StateMachineDemo
 Start the broker first:
 
 ```bash
-docker compose -f demos/StateMachineDemo/docker-compose.yml up -d
+docker compose -f src/demos/01-foundations/StateMachineDemo/docker-compose.yml up -d
 ```
 
 Then run:
 
 ```bash
-dotnet run --project demos/StateMachineDemo -- --mqtt
+dotnet run --project src/demos/01-foundations/StateMachineDemo -- --mqtt
 ```
 
 Stop the broker when done:
 
 ```bash
-docker compose -f demos/StateMachineDemo/docker-compose.yml down
+docker compose -f src/demos/01-foundations/StateMachineDemo/docker-compose.yml down
 ```
 
 ## Project structure

@@ -38,7 +38,9 @@ public static class DocumentSummarizer
         """;
 
     /// <summary>
-    /// Uses an LLM to generate a description of the document content from its first chunks.
+    /// Uses an LLM to generate a description of the document content from three of its chunks, those a search for its
+    /// source id ranks first among the chunks <see cref="DocumentProcessor"/> wrote, not anything else stored under the
+    /// source.
     /// Returns a new <see cref="ProcessingResult"/> with the <see cref="ProcessingResult.Description"/>
     /// populated.
     /// </summary>
@@ -62,15 +64,15 @@ public static class DocumentSummarizer
                 $"Cannot auto-describe '{result.Source}': the processing result contains 0 chunks. " +
                 "Ensure ProcessAsync completed successfully before calling AutoDescribeAsync.");
 
-        // Retrieve the first few chunks from this source to use as context
+        // Three of the source's chunks, as a search for its source id ranks them, as context
         var chunks = await store.SearchAsync(
             result.Source,
             new SearchOptions
             {
                 TopK = 3,
-                Filter = new KnowledgeFilter { ["source"] = result.Source }
+                Filter = DocumentProcessor.ChunksOf(result.Source)
             },
-            ct);
+            ct).ConfigureAwait(false);
 
         if (chunks.Count == 0)
             throw new InvalidOperationException(
@@ -86,7 +88,7 @@ public static class DocumentSummarizer
             Messages = [AgentMessage.User(sampleText)]
         };
 
-        var response = await model.GenerateAsync(request, ct);
+        var response = await model.GenerateAsync(request, ct).ConfigureAwait(false);
         var description = response.Text?.Trim() ?? string.Empty;
 
         if (description.Length == 0)

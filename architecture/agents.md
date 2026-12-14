@@ -32,13 +32,13 @@ Ananke defines its own `IAgentModel` rather than using `Microsoft.Extensions.AI.
 
 | Type | Role |
 |---|---|
-| `AgentRequest` | System prompt + message history + tools + config |
+| `AgentRequest` | System prompt + message history + tools + config (`ReasoningEffort` among it) |
 | `AgentResponse` | Content + tool calls + token usage + stop reason |
 | `AgentMessage` | Single message (role + content parts) |
 | `ContentPart` | Text, image, or audio segment |
 | `AgentToolCall` | Tool name + JSON arguments from LLM |
 | `AgentStreamChunk` | Incremental token during streaming |
-| `TokenUsage` | Prompt/completion/total token counts |
+| `TokenUsage` | Prompt/completion/total token counts, prompt-cache reads (`CachedInputTokens`) and writes (`CacheWriteTokens`) |
 
 ## Provider Adapters
 
@@ -97,7 +97,7 @@ flowchart TD
   - *Tier 4 (frontier)*: `Reasoning`
   - *Tier 5 (multimodal)*: `AudioInput`, `ImageGeneration`, `AudioOutput`, `RealtimeStreaming`, `VideoInput`
 - `TaskRequirements` — what the job needs (required `ModelCapability` flags)
-- `ModelCostRates` — input/output token pricing for budget-aware routing
+- `ModelCostRates` — input/output token pricing for budget-aware routing, with optional prompt-cache read and write rates
 - `RoutingStrategy` — `CheapestFit`, `FastestFit`, `BestFit`, `Weighted`, `Custom`; configurable per-router
 
 ## Context Management

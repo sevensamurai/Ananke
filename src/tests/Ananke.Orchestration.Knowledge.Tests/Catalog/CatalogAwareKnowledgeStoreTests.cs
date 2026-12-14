@@ -266,6 +266,32 @@ public class CatalogAwareKnowledgeStoreTests
         (await _catalog.GetAsync("doc-a"))!.EffectiveAt.ShouldBeNull();
     }
 
+    [TestCase("03/04/2026", null)]
+    [TestCase("today", null)]
+    [TestCase("2026-03-04", "2026-03-04T00:00:00Z")]
+    [TestCase("2026-03-04T10:00:00Z", "2026-03-04T10:00:00Z")]
+    public async Task UpsertAsync_EffectiveAt_IsADateOnlyAsTheListingReadsOne(string value, string? expected)
+    {
+        await _store.UpsertAsync(
+        [
+            new KnowledgeDocument { Id = "a1", Text = "alpha", Metadata = new Dictionary<string, string> { ["source"] = "doc-a", ["effective_at"] = value } }
+        ]);
+
+        (await _catalog.GetAsync("doc-a"))!.EffectiveAt.ShouldBe(expected is null ? null : DateTimeOffset.Parse(expected, System.Globalization.CultureInfo.InvariantCulture));
+    }
+
+    [Test]
+    public async Task UpsertAsync_AnEmptyDateOnTheFirstChunk_TakesTheNextChunksDate()
+    {
+        await _store.UpsertAsync(
+        [
+            new KnowledgeDocument { Id = "a1", Text = "alpha", Metadata = new Dictionary<string, string> { ["source"] = "doc-a", ["effective_at"] = "" } },
+            new KnowledgeDocument { Id = "a2", Text = "beta", Metadata = new Dictionary<string, string> { ["source"] = "doc-a", ["effective_at"] = "2026-03-04" } },
+        ]);
+
+        (await _catalog.GetAsync("doc-a"))!.EffectiveAt.ShouldBe(new DateTimeOffset(2026, 3, 4, 0, 0, 0, TimeSpan.Zero));
+    }
+
     [Test]
     public async Task SearchAsync_WithDecayOptions_AgesADocumentFromItsOwnDate()
     {

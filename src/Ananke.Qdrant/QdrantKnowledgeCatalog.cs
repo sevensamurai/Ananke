@@ -1,6 +1,7 @@
 using System.Globalization;
 using Ananke.Abstractions.Agents;
 using Ananke.Orchestration.Knowledge.Catalog;
+using Grpc.Core;
 using Qdrant.Client;
 using Qdrant.Client.Grpc;
 
@@ -45,6 +46,7 @@ public sealed class QdrantKnowledgeCatalog : IKnowledgeCatalog
     private readonly SemaphoreSlim _initLock = new(1, 1);
     private bool _initialized;
     private bool _effectiveAtIndexed;
+    private bool _replacesIndexed;
 
     /// <summary>
     /// Creates a Qdrant-backed knowledge catalog.
@@ -144,15 +146,22 @@ public sealed class QdrantKnowledgeCatalog : IKnowledgeCatalog
 
     /// <inheritdoc />
     /// <remarks>
-    /// <c>replaces</c> holds the sources as a JSON array in one string, so the query matches the source as JSON writes it,
-    /// quotes included, within that string, and each entry found is checked against its <see cref="CatalogEntry.Replaces"/>.
+    /// <c>replaces</c> holds the sources as a JSON array in one string, with a full-text index made the first time this is
+    /// asked, on a collection made earlier too. The query matches the words of the source as JSON writes it, and each entry
+    /// found is checked against its <see cref="CatalogEntry.Replaces"/>. A source with no letter or digit has no words for
+    /// the index to match, so every entry is read and checked. A client that may only read does not make the index, and its
+    /// query runs with or without one.
     /// </remarks>
     public async Task<IReadOnlyList<CatalogEntry>> GetReplacingAsync(string source, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(source);
         await EnsureCollectionAsync(ct).ConfigureAwait(false);
+        await EnsureReplacesIndexAsync(ct).ConfigureAwait(false);
 
-        var filter = new Filter { Must = { Conditions.MatchText(ReplacesPayloadKey, System.Text.Json.JsonSerializer.Serialize(source)) } };
+        var written = System.Text.Json.JsonSerializer.Serialize(source);
+        var filter = written.Any(char.IsLetterOrDigit)
+            ? new Filter { Must = { Conditions.MatchText(ReplacesPayloadKey, written) } }
+            : null;
         var entries = new List<CatalogEntry>();
         PointId? offset = null;
         do
@@ -249,9 +258,31 @@ public sealed class QdrantKnowledgeCatalog : IKnowledgeCatalog
         if (_effectiveAtIndexed)
             return;
 
-        await _client.CreatePayloadIndexAsync(
-            _collectionName, EffectiveAtPayloadKey, PayloadSchemaType.Integer, wait: true, cancellationToken: ct).ConfigureAwait(false);
+        await CreateIndexIfAllowedAsync(EffectiveAtPayloadKey, PayloadSchemaType.Integer, ct).ConfigureAwait(false);
         _effectiveAtIndexed = true;
+    }
+
+    /// <summary>Makes the full-text index on replaces, once per catalog.</summary>
+    private async Task EnsureReplacesIndexAsync(CancellationToken ct)
+    {
+        if (_replacesIndexed)
+            return;
+
+        await CreateIndexIfAllowedAsync(ReplacesPayloadKey, PayloadSchemaType.Text, ct).ConfigureAwait(false);
+        _replacesIndexed = true;
+    }
+
+    /// <summary>Makes a payload index and waits for it, unless the client is not allowed to.</summary>
+    private async Task CreateIndexIfAllowedAsync(string key, PayloadSchemaType type, CancellationToken ct)
+    {
+        try
+        {
+            await _client.CreatePayloadIndexAsync(_collectionName, key, type, wait: true, cancellationToken: ct).ConfigureAwait(false);
+        }
+        catch (RpcException e) when (e.StatusCode == StatusCode.PermissionDenied)
+        {
+            // A client that may only read is refused even an index the collection has, which its query then uses.
+        }
     }
 
     /// <summary>The entries matching <paramref name="filter"/>, newest first by the integer payload <paramref name="key"/>.</summary>

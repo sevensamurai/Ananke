@@ -61,7 +61,7 @@ The workflow tool executes a full `Workflow<PipelineState>` graph and returns th
 ### Option A: One-click VS Code setup (recommended)
 
 ```bash
-code demos/McpServerDemo/open_in_vscode
+code src/demos/06-interop-and-channels/McpServerDemo/open_in_vscode
 ```
 
 That's it. Open Copilot Chat and start asking questions. The MCP server config is pre-loaded — VS Code builds and launches the server automatically.
@@ -74,7 +74,7 @@ See [`open_in_vscode/README.md`](open_in_vscode/README.md) for troubleshooting.
 
 ```bash
 cd src
-dotnet build demos/McpServerDemo/McpServerDemo.csproj
+dotnet build src/demos/06-interop-and-channels/McpServerDemo/McpServerDemo.csproj
 ```
 
 #### 2. Configure your MCP client

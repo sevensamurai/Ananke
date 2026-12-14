@@ -18,6 +18,10 @@ public class PostgresMetadataUpdateTests
         MetadataUpdateCases.UpdateMetadata_WrittenSinceListed_KeepsTheWrite(NewStore());
 
     [Test]
+    public Task UpdateMetadata_KeyAddedSinceListed_KeepsTheWrite() =>
+        MetadataUpdateCases.UpdateMetadata_KeyAddedSinceListed_KeepsTheWrite(NewStore());
+
+    [Test]
     public Task UpdateMetadata_DeletedSinceListed_StaysDeleted() =>
         MetadataUpdateCases.UpdateMetadata_DeletedSinceListed_StaysDeleted(NewStore());
 }

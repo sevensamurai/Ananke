@@ -30,6 +30,12 @@ namespace Ananke.Orchestration.Knowledge.Linking;
 /// not, or wraps one that can't list, only those of the ids the filter names, whether or not another key keeps the
 /// chunk.
 /// </para>
+/// <para>
+/// Over an inner store that can't list, a linked chunk is looked up by a <see cref="SearchMode.Dense"/> search of one,
+/// within the caller's filter, whatever the caller's <see cref="SearchOptions.Mode"/>. A store that throws
+/// <see cref="NotSupportedException"/> for that mode is searched in the caller's: one that can only rank by terms finds
+/// no linked chunk that shares none with the query, so its links to such chunks are not followed.
+/// </para>
 /// </remarks>
 #pragma warning disable ANNKEEXP004 // implements the experimental listing
 public sealed class LinkedKnowledgeStore : IListableKnowledgeStore
@@ -85,8 +91,9 @@ public sealed class LinkedKnowledgeStore : IListableKnowledgeStore
         var allowedIds = options?.Filter?.ValuesOf("id");
 
         // A seed's linked chunks are read by id, within the caller's filter, through one listing of the inner store,
-        // which embeds nothing; over a store that can't list, each by a search of one with the caller's options and no
-        // score threshold, since a linked chunk unlike the query (a negative cosine) is still linked.
+        // which embeds nothing; over a store that can't list, each by a dense search of one with the caller's filter and
+        // no score threshold, since a linked chunk unlike the query (a negative cosine, or no term in common) is still
+        // linked.
         var canList = true;
         SearchOptions? lookup = null;
 
@@ -125,12 +132,24 @@ public sealed class LinkedKnowledgeStore : IListableKnowledgeStore
                     lookup ??= (options ?? new SearchOptions()) with
                     {
                         TopK = 1,
+                        Mode = SearchMode.Dense,
                         ScoreThreshold = float.MinValue,
                         MaxPerSource = null,
                         JoinPerSource = false,
                     };
-                    var searched = await _inner.SearchAsync(
-                        query, lookup with { Filter = ById([link.TargetId], options?.Filter) }, ct).ConfigureAwait(false);
+                    IReadOnlyList<KnowledgeChunk> searched;
+                    try
+                    {
+                        searched = await _inner.SearchAsync(
+                            query, lookup with { Filter = ById([link.TargetId], options?.Filter) }, ct).ConfigureAwait(false);
+                    }
+                    catch (NotSupportedException) when (lookup.Mode != (options?.Mode ?? SearchMode.Dense))
+                    {
+                        // A store that can't search dense: looked up in the caller's mode, as its seeds were.
+                        lookup = lookup with { Mode = options!.Mode };
+                        searched = await _inner.SearchAsync(
+                            query, lookup with { Filter = ById([link.TargetId], options.Filter) }, ct).ConfigureAwait(false);
+                    }
                     chunk = searched.Count > 0 ? searched[0] : null;
                 }
 

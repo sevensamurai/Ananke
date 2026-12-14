@@ -112,6 +112,36 @@ public class InMemoryDistributedLockTests
         store.Count.ShouldBe(1);
     }
 
+    [Test]
+    public async Task SetValueAsync_ExpiryMaxValue_StoresValue()
+    {
+        await _store.SetValueAsync("k", "v", TimeSpan.MaxValue);
+        await _store.SetValueAsync("n", 7, TimeSpan.MaxValue);
+
+        (await _store.GetValueAsync("k")).ShouldBe("v");
+        (await _store.GetValueAsync<int>("n")).ShouldBe(7);
+    }
+
+    [Test]
+    public async Task SetValueAsync_ExpiryPastEndOfCalendar_StoresValueUntilEnd()
+    {
+        var clock = new FakeTimeProvider(DateTimeOffset.MaxValue - TimeSpan.FromDays(1));
+        await using var store = new InMemoryDistributedLock(clock);
+
+        await store.SetValueAsync("k", "v", TimeSpan.MaxValue - TimeSpan.FromTicks(1));
+        await store.SetValueAsync("d", "v", TimeSpan.FromDays(2));
+        clock.Advance(TimeSpan.FromDays(1) - TimeSpan.FromTicks(1));
+
+        (await store.GetValueAsync("k")).ShouldBe("v");
+        (await store.GetValueAsync("d")).ShouldBe("v");
+        (await store.ExistsAsync("k")).ShouldBeTrue();
+
+        clock.Advance(TimeSpan.FromTicks(1));
+
+        (await store.GetValueAsync("k")).ShouldBeNull();
+        (await store.GetValueAsync("d")).ShouldBeNull();
+    }
+
     [TestCase(0)]
     [TestCase(-1)]
     public async Task SetValueAsync_ExpiryNotPositive_Throws(int seconds)

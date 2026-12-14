@@ -51,6 +51,16 @@ public class QdrantDatedRecordListingTests
             QdrantServer.Require(), new InMemoryEmbedder(), QdrantServer.NewCollection("not-dates"), vectorSize: 64));
 
     [Test]
+    public Task ListAsync_ValuesQdrantReadsAsDates_AreNoDate() =>
+        DatedRecordListingCases.ListAsync_ValuesQdrantReadsAsDates_AreNoDate(new QdrantKnowledgeStore(
+            QdrantServer.Require(), new InMemoryEmbedder(), QdrantServer.NewCollection("qdrant-dates"), vectorSize: 64));
+
+    [Test]
+    public Task ListAsync_ValuesQdrantReadsAsDatesAmongDatedOnes_KeepsTheLimit() =>
+        DatedRecordListingCases.ListAsync_ValuesQdrantReadsAsDatesAmongDatedOnes_KeepsTheLimit(new QdrantKnowledgeStore(
+            QdrantServer.Require(), new InMemoryEmbedder(), QdrantServer.NewCollection("qdrant-dates-mixed"), vectorSize: 64));
+
+    [Test]
     public async Task ListRecords_AReplacedRecord_ShowsTheDocumentIds()
     {
         var store = new QdrantKnowledgeStore(

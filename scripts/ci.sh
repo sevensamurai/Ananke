@@ -5,15 +5,16 @@
 # every package into artifacts/ci/packages, checks each package's version and dependency versions,
 # and builds the two consumers in scripts/consumers from that folder only. Exits non-zero at the
 # first failure. The tests that start or need a container (category Containers: Redis, MQTT, Qdrant,
-# Postgres, Memgraph) are explicit, left out of the test step unless --containers is given, and then
+# Postgres, Memgraph) are explicit, left out of the test step unless --containers (or CI_CONTAINERS=1) is given, and then
 # fail the run when any of them is skipped.
 # The format step checks whitespace only; style and analyzer rules already fail the build
 # (EnforceCodeStyleInBuild, TreatWarningsAsErrors), and --format adds the full dotnet format check.
-#   bash scripts/ci.sh [--containers] [--format]
+#   bash scripts/ci.sh [--containers] [--format]   (CI_CONTAINERS=1 is --containers)
 # Needs pwsh, unzip and the .NET SDK pinned by global.json (uses ~/.dotnet when present).
 set -euo pipefail
 
 containers=0
+[[ "${CI_CONTAINERS:-}" == 1 ]] && containers=1
 full_format=0
 for arg in "$@"; do
   case "$arg" in
@@ -96,6 +97,7 @@ fi
 
 step "pack"
 ci="$root/artifacts/ci"
+# pipeline.yml's build job uploads this folder, and its publish job pushes what is in it.
 packages="$ci/packages"
 # The consumers restore into a cache of their own (scripts/consumers/Directory.Build.props), kept
 # between runs for the other packages; its Ananke packages go, so none is older than this pack.

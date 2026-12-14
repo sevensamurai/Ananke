@@ -52,6 +52,7 @@ public sealed class TextAgentJob<TState> : IJob<TState>, IProfileAwareJob
         private int _maxToolRounds = AgentJobFactory.DefaultMaxToolRounds;
         private int? _maxRepeatedToolRounds;
         private double? _temperature;
+        private ReasoningEffort? _reasoningEffort;
         private int _maxRetryAttempts = 3;
         private TimeSpan _retryBaseDelay = TimeSpan.FromSeconds(1);
         private Func<Exception, bool>? _shouldRetry;
@@ -137,6 +138,19 @@ public sealed class TextAgentJob<TState> : IJob<TState>, IProfileAwareJob
         }
 
         /// <summary>
+        /// Sets how hard the model reasons on every request this job makes
+        /// (<see cref="AgentRequest.ReasoningEffort"/>). Leave unset to let the provider apply its own default.
+        /// </summary>
+        /// <remarks>
+        /// A level the model does not accept is refused by its provider, not changed to one it does.
+        /// </remarks>
+        public Builder WithReasoningEffort(ReasoningEffort effort)
+        {
+            _reasoningEffort = effort;
+            return this;
+        }
+
+        /// <summary>
         /// Configures retry behaviour for transient LLM failures.
         /// </summary>
         /// <param name="maxAttempts">Maximum number of call attempts (including the first). Default 3.</param>
@@ -156,12 +170,15 @@ public sealed class TextAgentJob<TState> : IJob<TState>, IProfileAwareJob
             return this;
         }
 
-        /// <summary>Sets a token budget for the tool-calling loop's context window.</summary>
+        /// <summary>
+        /// Sets a token budget for the context window of every model call the job makes: each call of
+        /// the tool loop, and the single call of a job with no tools.
+        /// </summary>
         /// <param name="maxTokens">Estimated-token ceiling. Exceeding it throws.</param>
         /// <param name="mode">
         /// Whether the ceiling is measured before or after <see cref="WithContextStrategy"/>
         /// compaction. Defaults to <see cref="ContextLimitMode.PostCompaction"/> — the limit
-        /// applies to what is actually sent. Only meaningful alongside a context strategy.
+        /// applies to what is actually sent. The mode only makes a difference alongside a context strategy.
         /// </param>
         public Builder WithContextLimit(
             int maxTokens,
@@ -326,7 +343,8 @@ public sealed class TextAgentJob<TState> : IJob<TState>, IProfileAwareJob
                 toolOutputPolicy: _toolOutputPolicy,
                 contract: _contract,
                 timeProvider: _timeProvider,
-                maxRepeatedToolRounds: _maxRepeatedToolRounds);
+                maxRepeatedToolRounds: _maxRepeatedToolRounds,
+                reasoningEffort: _reasoningEffort);
 
             return new TextAgentJob<TState>(engine);
         }

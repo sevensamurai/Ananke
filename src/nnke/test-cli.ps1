@@ -9,17 +9,21 @@
     and immediately build them to confirm generated code compiles.
 
     Run from the repository src/ directory:
-        powershell -ExecutionPolicy Bypass .\nnke\test-cli.ps1
+        pwsh nnke/test-cli.ps1
 
     Flags
         -SkipBuild      Skip the initial dotnet build of nnke
         -SkipScaffold   Skip scaffold+build tests (faster smoke run)
         -Verbose        Print every command before running it
+        -PackageSource  Folder of local Ananke packages the scaffolded projects restore from
+                        (default: ../artifacts/ci/packages, made by scripts/ci.sh); a folder
+                        that does not exist is not used and they restore from nuget.org only
 #>
 param(
     [switch]$SkipBuild,
     [switch]$SkipScaffold,
-    [switch]$Verbose
+    [switch]$Verbose,
+    [string]$PackageSource = ''
 )
 
 Set-StrictMode -Version Latest
@@ -173,6 +177,21 @@ $TmpDir = Join-Path ([System.IO.Path]::GetTempPath()) "nnke-test-$(Get-Random)"
 New-Item -ItemType Directory -Path $TmpDir -Force | Out-Null
 Write-Host "  Temp dir: $TmpDir" -ForegroundColor DarkGray
 
+# Scaffolded projects live under $TmpDir, so a NuGet.config there sets where they restore from.
+if (-not $PackageSource) { $PackageSource = Join-Path (Split-Path $SrcDir) 'artifacts/ci/packages' }
+if (Test-Path $PackageSource) {
+    $PackageSource = (Resolve-Path $PackageSource).Path
+    @"
+<?xml version="1.0" encoding="utf-8"?>
+<configuration>
+  <packageSources>
+    <add key="local-ananke" value="$PackageSource" />
+  </packageSources>
+</configuration>
+"@ | Set-Content -Path (Join-Path $TmpDir 'NuGet.config') -Encoding UTF8
+    Write-Host "  Packages: $PackageSource" -ForegroundColor DarkGray
+}
+
 $FixtureDir = Join-Path $TmpDir 'fixtures'
 New-Item -ItemType Directory -Path $FixtureDir -Force | Out-Null
 
@@ -236,7 +255,7 @@ Invoke-Nnke -Label "nnke patterns etl"        -CliArgs @('patterns','etl')      
 Invoke-Nnke -Label "nnke patterns etl --json" -CliArgs @('patterns','etl','--json')   -JsonShape -JsonKeys @('status','key','title')
 Invoke-Nnke -Label "nnke patterns sequential" -CliArgs @('patterns','sequential')     -ExpectOutput 'Sequential'
 Invoke-Nnke -Label "nnke patterns router"     -CliArgs @('patterns','router')         -ExpectOutput 'Router'
-Invoke-Nnke -Label "nnke patterns unknown"    -CliArgs @('patterns','does-not-exist') -ExpectOutput 'Unknown pattern'
+Invoke-Nnke -Label "nnke patterns unknown"    -CliArgs @('patterns','does-not-exist') -ExpectOutput 'Unknown pattern' -ExpectExit 1
 
 # ---- 4. explain -------------------------------------------------------------
 
@@ -246,7 +265,7 @@ Invoke-Nnke -Label "nnke explain --json (list)"          -CliArgs @('explain','-
 Invoke-Nnke -Label "nnke explain ANANKE_TOPO_003"        -CliArgs @('explain','ANANKE_TOPO_003')             -ExpectOutput 'Fork'
 Invoke-Nnke -Label "nnke explain ANANKE_TOPO_003 --json" -CliArgs @('explain','ANANKE_TOPO_003','--json')    -JsonShape -JsonKeys @('status','code','title')
 Invoke-Nnke -Label "nnke explain ANANKE_MANIFEST_001"    -CliArgs @('explain','ANANKE_MANIFEST_001')         -ExpectOutput 'parse'
-Invoke-Nnke -Label "nnke explain unknown-code"           -CliArgs @('explain','ANANKE_FAKE_999')             -ExpectOutput 'Unknown diagnostic'
+Invoke-Nnke -Label "nnke explain unknown-code"           -CliArgs @('explain','ANANKE_FAKE_999')             -ExpectOutput 'Unknown diagnostic' -ExpectExit 1
 
 # ---- 5. docs ----------------------------------------------------------------
 
@@ -257,16 +276,16 @@ Invoke-Nnke -Label "nnke docs --list --json"      -CliArgs @('docs','--list','--
 Invoke-Nnke -Label "nnke docs --search agents"    -CliArgs @('docs','--search','agents')          -ExpectOutput 'result'
 Invoke-Nnke -Label "nnke docs --search --json"    -CliArgs @('docs','--search','agents','--json') -JsonShape -JsonKeys @('status')
 Invoke-Nnke -Label "nnke docs 01-getting-started" -CliArgs @('docs','01-getting-started')         -ExpectOutput 'getting started'
-Invoke-Nnke -Label "nnke docs unknown-topic"      -CliArgs @('docs','no-such-topic')              -ExpectOutput 'not found'
+Invoke-Nnke -Label "nnke docs unknown-topic"      -CliArgs @('docs','no-such-topic')              -ExpectOutput 'not found' -ExpectExit 1
 
 # ---- 6. validate (top-level alias) ------------------------------------------
 
 Write-Header "validate"
 Invoke-Nnke -Label "nnke validate valid.yml"     -CliArgs @('validate', $ManifestYml)                       -ExpectOutput 'valid'
 Invoke-Nnke -Label "nnke validate valid --json"  -CliArgs @('validate', $ManifestYml, '--json')             -JsonShape -JsonKeys @('status','workflow')
-Invoke-Nnke -Label "nnke validate broken.yml"    -CliArgs @('validate', $BrokenYml)                         -ExpectOutput 'ANANKE_'
-Invoke-Nnke -Label "nnke validate broken --json" -CliArgs @('validate', $BrokenYml, '--json')               -JsonShape -JsonKeys @('status','errors')
-Invoke-Nnke -Label "nnke validate missing-file"  -CliArgs @('validate', (Join-Path $FixtureDir 'nope.yml')) -ExpectOutput 'not found'
+Invoke-Nnke -Label "nnke validate broken.yml"    -CliArgs @('validate', $BrokenYml)                         -ExpectOutput 'ANANKE_' -ExpectExit 2
+Invoke-Nnke -Label "nnke validate broken --json" -CliArgs @('validate', $BrokenYml, '--json')               -JsonShape -JsonKeys @('status','errors') -ExpectExit 2
+Invoke-Nnke -Label "nnke validate missing-file"  -CliArgs @('validate', (Join-Path $FixtureDir 'nope.yml')) -ExpectOutput 'not found' -ExpectExit 1
 
 # ---- 7. diagram (top-level alias) -------------------------------------------
 
@@ -275,7 +294,7 @@ Write-Header "diagram"
 Invoke-Nnke -Label "nnke diagram (stdout)"      -CliArgs @('diagram', $ManifestYml)                                 -ExpectOutput 'graph TD'
 Invoke-Nnke -Label "nnke diagram --output file" -CliArgs @('diagram', $ManifestYml, '--output', $DiagramOut)        -ExpectOutput 'written'
 Invoke-Nnke -Label "nnke diagram --json"        -CliArgs @('diagram', $ManifestYml, '--json')                       -JsonShape -JsonKeys @('status','diagram')
-Invoke-Nnke -Label "nnke diagram missing-file"  -CliArgs @('diagram', (Join-Path $FixtureDir 'nope.yml'))           -ExpectOutput 'not found'
+Invoke-Nnke -Label "nnke diagram missing-file"  -CliArgs @('diagram', (Join-Path $FixtureDir 'nope.yml'))           -ExpectOutput 'not found' -ExpectExit 1
 
 # ---- 8. manifest (grouped subcommands) --------------------------------------
 
@@ -288,10 +307,10 @@ Invoke-Nnke -Label "nnke manifest diagram --json"  -CliArgs @('manifest','diagra
 # ---- 9. inspect -------------------------------------------------------------
 
 Write-Header "inspect"
-Invoke-Nnke -Label "nnke inspect (CWD)"          -CliArgs @('inspect')                                     -ExpectOutput 'Project:'
-Invoke-Nnke -Label "nnke inspect (explicit dir)" -CliArgs @('inspect', $FixtureDir)                        -ExpectOutput 'Project:'
-Invoke-Nnke -Label "nnke inspect --json"         -CliArgs @('inspect', $FixtureDir, '--json')              -JsonShape -JsonKeys @('status','projectDir')
-Invoke-Nnke -Label "nnke inspect missing-dir"    -CliArgs @('inspect', (Join-Path $TmpDir 'nope'))         -ExpectOutput 'not found'
+Invoke-Nnke -Label "nnke inspect (CWD)"          -CliArgs @('inspect')                                     -ExpectOutput 'Project:' -ExpectExit 2
+Invoke-Nnke -Label "nnke inspect (explicit dir)" -CliArgs @('inspect', $FixtureDir)                        -ExpectOutput 'Project:' -ExpectExit 2
+Invoke-Nnke -Label "nnke inspect --json"         -CliArgs @('inspect', $FixtureDir, '--json')              -JsonShape -JsonKeys @('status','projectDir') -ExpectExit 2
+Invoke-Nnke -Label "nnke inspect missing-dir"    -CliArgs @('inspect', (Join-Path $TmpDir 'nope'))         -ExpectOutput 'not found' -ExpectExit 1
 
 # ---- 10. new quickstart -----------------------------------------------------
 
@@ -365,7 +384,7 @@ Invoke-Nnke -Label "nnke new workflow --json" `
     -JsonShape -JsonKeys @('status','projectDir','pattern')
 Invoke-Nnke -Label "nnke new workflow unknown-pattern" `
     -CliArgs @('new','workflow','wf-bad','--pattern','does-not-exist') `
-    -ExpectOutput 'Unknown pattern'
+    -ExpectOutput 'Unknown pattern' -ExpectExit 1
 
 # ---- 13. new pattern --------------------------------------------------------
 
@@ -378,7 +397,7 @@ Invoke-ScaffoldAndBuild `
     -Label        "new pattern router" `
     -ScaffoldArgs @('new','pattern','pat-router','--pattern','router','--output',$PatDir) `
     -ProjectDir   $PatDir
-Invoke-Nnke -Label "nnke new pattern (no name)" -CliArgs @('new','pattern') -ExpectOutput 'name'
+Invoke-Nnke -Label "nnke new pattern (no name)" -CliArgs @('new','pattern') -ExpectOutput 'name' -ExpectExit 1
 
 # ---- 14. kernel -------------------------------------------------------------
 
@@ -387,20 +406,20 @@ $FakeSnapshot = Join-Path $FixtureDir 'fake-snapshot.yml'
 
 Write-Header "kernel"
 Invoke-Nnke -Label "nnke kernel --help"            -CliArgs @('kernel','--help')                                     -ExpectOutput 'status'
-Invoke-Nnke -Label "nnke kernel status (bad file)" -CliArgs @('kernel','status',$FakeSnapshot)                       -ExpectOutput ''
-Invoke-Nnke -Label "nnke kernel status --json"     -CliArgs @('kernel','status',$FakeSnapshot,'--json')              -JsonShape
-Invoke-Nnke -Label "nnke kernel history (bad)"     -CliArgs @('kernel','history',$FakeSnapshot)                      -ExpectOutput ''
-Invoke-Nnke -Label "nnke kernel status missing"    -CliArgs @('kernel','status',(Join-Path $FixtureDir 'nope.yml'))  -ExpectOutput 'not found'
+Invoke-Nnke -Label "nnke kernel status (bad file)" -CliArgs @('kernel','status',$FakeSnapshot)                       -ExpectOutput '' -ExpectExit 1
+Invoke-Nnke -Label "nnke kernel status --json"     -CliArgs @('kernel','status',$FakeSnapshot,'--json')              -JsonShape -ExpectExit 1
+Invoke-Nnke -Label "nnke kernel history (bad)"     -CliArgs @('kernel','history',$FakeSnapshot)                      -ExpectOutput '' -ExpectExit 1
+Invoke-Nnke -Label "nnke kernel status missing"    -CliArgs @('kernel','status',(Join-Path $FixtureDir 'nope.yml'))  -ExpectOutput 'not found' -ExpectExit 1
 
 # ---- 15. mesh ---------------------------------------------------------------
 
 Write-Header "mesh"
 Invoke-Nnke -Label "nnke mesh --help"          -CliArgs @('mesh','--help')                                              -ExpectOutput 'status'
-Invoke-Nnke -Label "nnke mesh status missing"  -CliArgs @('mesh','status',(Join-Path $FixtureDir 'nope.yml'))           -ExpectOutput 'not found'
-Invoke-Nnke -Label "nnke mesh status --json"   -CliArgs @('mesh','status',(Join-Path $FixtureDir 'nope.yml'),'--json')  -JsonShape
-Invoke-Nnke -Label "nnke mesh trace missing"   -CliArgs @('mesh','trace','test-cell',(Join-Path $FixtureDir 'nope.yml'))   -ExpectOutput 'not found'
-Invoke-Nnke -Label "nnke mesh inspect missing"  -CliArgs @('mesh','inspect',(Join-Path $FixtureDir 'nope.yml'))         -ExpectOutput 'not found'
-Invoke-Nnke -Label "nnke mesh lineage missing" -CliArgs @('mesh','lineage','test-cell',(Join-Path $FixtureDir 'nope.yml')) -ExpectOutput 'not found'
+Invoke-Nnke -Label "nnke mesh status missing"  -CliArgs @('mesh','status',(Join-Path $FixtureDir 'nope.yml'))           -ExpectOutput 'not found' -ExpectExit 1
+Invoke-Nnke -Label "nnke mesh status --json"   -CliArgs @('mesh','status',(Join-Path $FixtureDir 'nope.yml'),'--json')  -JsonShape -ExpectExit 1
+Invoke-Nnke -Label "nnke mesh trace missing"   -CliArgs @('mesh','trace','test-cell',(Join-Path $FixtureDir 'nope.yml'))   -ExpectOutput 'not found' -ExpectExit 1
+Invoke-Nnke -Label "nnke mesh inspect missing"  -CliArgs @('mesh','inspect',(Join-Path $FixtureDir 'nope.yml'))         -ExpectOutput 'not found' -ExpectExit 1
+Invoke-Nnke -Label "nnke mesh lineage missing" -CliArgs @('mesh','lineage','test-cell',(Join-Path $FixtureDir 'nope.yml')) -ExpectOutput 'not found' -ExpectExit 1
 
 # ---- 16. serve / mcp-server (help only) ------------------------------------
 

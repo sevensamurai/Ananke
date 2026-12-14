@@ -365,6 +365,137 @@ public class InProcessWorkflowHostTests
     }
 
     [Test]
+    public async Task StopAsync_CallerTokenFires_LoopKeepsItsTokenSourceUntilItEnds()
+    {
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var loopEnded = new TaskCompletionSource<Exception?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var loopToken = CancellationToken.None;
+        await _mesh.StartAsync("cell", async ct =>
+        {
+            loopToken = ct;
+            await release.Task; // ignores its token, so the stop cannot unwind it yet
+            try
+            {
+                _ = ct.WaitHandle;
+                loopEnded.SetResult(null);
+            }
+            catch (Exception e) { loopEnded.SetResult(e); }
+        });
+        await _mesh.WhenStartedAsync("cell").WaitAsync(TimeSpan.FromSeconds(5));
+        using var caller = new CancellationTokenSource();
+        var stop = _mesh.StopAsync("cell", caller.Token);
+
+        await caller.CancelAsync();
+
+        await Should.ThrowAsync<OperationCanceledException>(() => stop.WaitAsync(TimeSpan.FromSeconds(5)));
+        release.SetResult();
+        (await loopEnded.Task.WaitAsync(TimeSpan.FromSeconds(5))).ShouldBeNull();
+        await TokenSourceDisposed(loopToken).WaitAsync(TimeSpan.FromSeconds(5));
+    }
+
+    [Test]
+    public async Task DisposeAsync_CellsSlowToUnwind_EveryCellIsCancelledBeforeAnyIsWaitedOn()
+    {
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cancelled = new List<TaskCompletionSource>();
+        for (var i = 0; i < 3; i++)
+        {
+            var seen = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            cancelled.Add(seen);
+            await _mesh.StartAsync($"cell-{i}", async ct =>
+            {
+                try { await WorkflowLoops.Park(ct); }
+                catch (OperationCanceledException) { seen.SetResult(); }
+                await release.Task; // slow to unwind once cancelled
+            });
+            await _mesh.WhenStartedAsync($"cell-{i}").WaitAsync(TimeSpan.FromSeconds(5));
+        }
+
+        var dispose = _mesh.DisposeAsync().AsTask();
+        try
+        {
+            await Task.WhenAll(cancelled.Select(c => c.Task)).WaitAsync(TimeSpan.FromSeconds(5));
+            dispose.IsCompleted.ShouldBeFalse();
+        }
+        finally
+        {
+            release.SetResult(); // or the dispose, and the teardown's after it, never ends
+        }
+        await dispose.WaitAsync(TimeSpan.FromSeconds(5));
+    }
+
+    [Test]
+    public async Task PauseAsync_CallbackOnTheLoopsTokenThrows_DoesNotThrowAndThePauseTakesEffect()
+    {
+        // WhenStartedAsync completes just before the loop is invoked, so each run signals once
+        // its callback is registered: a pause before that would run the callback inside Register.
+        var runs = 0;
+        var registered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var resumed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await _mesh.StartAsync("cell", ct =>
+        {
+            if (Interlocked.Increment(ref runs) == 1)
+            {
+                ct.Register(() => throw new ApplicationException("callback"));
+                registered.SetResult();
+            }
+            else
+            {
+                resumed.TrySetResult();
+            }
+            return WorkflowLoops.Park(ct);
+        });
+        await registered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        await Should.NotThrowAsync(() => _mesh.PauseAsync("cell").WaitAsync(TimeSpan.FromSeconds(5)));
+
+        await _mesh.WhenPausedAsync("cell").WaitAsync(TimeSpan.FromSeconds(5));
+        _mesh.ListActive().ShouldContain("cell");
+        await _mesh.ResumeAsync("cell");
+        await resumed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Volatile.Read(ref runs).ShouldBe(2);
+    }
+
+    [TestCase("disposed")]
+    [TestCase("wrapped")]
+    [TestCase("aggregated")]
+    public async Task PauseAsync_CancellationSurfacesAsAnotherException_CellIsPausedNotCrashed(string surfacesAs)
+    {
+        await _mesh.StartAsync("cell", async ct =>
+        {
+            try { await WorkflowLoops.Park(ct); }
+            catch (OperationCanceledException e)
+            {
+                throw surfacesAs switch
+                {
+                    "disposed" => new ObjectDisposedException("connection"),
+                    "wrapped" => new InvalidOperationException("read failed", e),
+                    _ => new AggregateException(new InvalidOperationException("flush failed"), e),
+                };
+            }
+        });
+        await _mesh.WhenStartedAsync("cell").WaitAsync(TimeSpan.FromSeconds(5));
+
+        await _mesh.PauseAsync("cell").WaitAsync(TimeSpan.FromSeconds(5));
+
+        _mesh.ListActive().ShouldContain("cell");
+        await _mesh.ResumeAsync("cell");
+        await _mesh.WhenStartedAsync("cell").WaitAsync(TimeSpan.FromSeconds(5));
+        _mesh.ListActive().ShouldContain("cell");
+    }
+
+    // The source is disposed by a continuation of the loop's end, so this polls until it is.
+    private static async Task TokenSourceDisposed(CancellationToken token)
+    {
+        while (true)
+        {
+            try { _ = token.WaitHandle; }
+            catch (ObjectDisposedException) { return; }
+            await Task.Delay(10);
+        }
+    }
+
+    [Test]
     public async Task ResumeAsync_NotPaused_NoOp()
     {
         await _mesh.StartAsync("cell", WorkflowLoops.Park);

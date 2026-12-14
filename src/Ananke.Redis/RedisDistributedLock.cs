@@ -16,6 +16,19 @@ namespace Ananke.Redis;
 /// connection: the one the host passes in, or else one made from <see cref="CacheConfig"/> on first use.
 /// Lock names are <c>{KeyPrefix}redlock:{resourceId}</c>, in <see cref="CacheConfig.Database"/>.
 /// </summary>
+/// <remarks>
+/// A paused server keeps its connection open, so at first the client still reports it connected and a lock call sends
+/// its commands. The call makes several, one after another, and each waits out a client timeout: it then returns
+/// <c>LockFailed</c>, after about 40 s with the client's defaults. A cancelled token ends it with
+/// <see cref="OperationCanceledException"/> sooner, but not at once: the call first waits for the attempt in progress,
+/// whose commands time out. Once commands have gone unanswered for a while (about 20 s with the defaults), the client
+/// drops the connection, and until the server answers again a lock call returns <c>LockFailed</c> at once.
+/// To shorten the waits, set <see cref="CacheConfig.SyncTimeoutMs"/>; 1000 is a value to start from (a call then takes
+/// about 11 s). <see cref="CacheConfig.AsyncTimeoutMs"/> applies too, to the commands sent asynchronously, and takes
+/// the sync value when neither it nor the connection string sets one. Between them the two limit every command on the
+/// connection, value reads and writes included. On a connection the host passes in, set <c>syncTimeout</c> and
+/// <c>asyncTimeout</c> on that connection instead.
+/// </remarks>
 public sealed class RedisDistributedLock : RedisDataAdapter, IDistributedLock
 {
     private readonly ILogger<RedisDistributedLock> _logger;

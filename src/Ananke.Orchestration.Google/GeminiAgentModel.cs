@@ -187,6 +187,9 @@ public sealed class GeminiAgentModel : IStreamingAgentModel
         if (request.MaxOutputTokens is { } maxOutputTokens)
             config.MaxOutputTokens = maxOutputTokens;
 
+        if (request.ReasoningEffort is { } effort)
+            config.ThinkingConfig = new ThinkingConfig { ThinkingLevel = ToThinkingLevel(effort) };
+
         if (request.SystemPrompt is not null)
         {
             config.SystemInstruction = new Content
@@ -233,6 +236,14 @@ public sealed class GeminiAgentModel : IStreamingAgentModel
 
         return config;
     }
+
+    private static ThinkingLevel ToThinkingLevel(ReasoningEffort effort) => effort switch
+    {
+        ReasoningEffort.Low => ThinkingLevel.Low,
+        ReasoningEffort.Medium => ThinkingLevel.Medium,
+        ReasoningEffort.High => ThinkingLevel.High,
+        _ => throw new ArgumentOutOfRangeException(nameof(effort), effort, "Not a reasoning effort.")
+    };
 
     private static List<Content> MapContents(IReadOnlyList<AgentMessage> messages)
     {

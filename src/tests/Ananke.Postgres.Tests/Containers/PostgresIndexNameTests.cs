@@ -47,7 +47,7 @@ public class PostgresIndexNameTests
     }
 
     [Test]
-    public async Task Catalog_SchemaAndTableAtTheLongestAllowed_GetsItsEmbeddingIndex()
+    public async Task Catalog_SchemaAndTableAtTheLongestAllowed_GetsItsTwoIndexes()
     {
         var table = LongestTable("c");
         var catalog = new PostgresKnowledgeCatalog(
@@ -55,7 +55,8 @@ public class PostgresIndexNameTests
 
         await catalog.GetAsync("0001.md");
 
-        (await IndexesAsync(table)).ShouldContain($"{Schema}_{table}_embedding");
+        (await IndexesAsync(table)).ShouldBe(
+            [$"{Schema}_{table}_embedding", $"{Schema}_{table}_replaces"], ignoreOrder: true);
     }
 
     /// <summary>A table name of its own, as long as <see cref="Schema"/> allows.</summary>

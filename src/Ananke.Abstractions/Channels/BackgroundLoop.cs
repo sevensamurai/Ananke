@@ -118,7 +118,7 @@ internal sealed class BackgroundLoop<TItem>
 
     // Only while the loop runs: a task the worker started may outlive the loop, and then there is
     // nothing left to wait for.
-    private void ThrowIfOnLoop(string method)
+    public void ThrowIfOnLoop(string method)
     {
         if (!_onLoop.Value) return;
         lock (_gate)

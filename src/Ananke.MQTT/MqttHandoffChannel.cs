@@ -40,6 +40,9 @@ public sealed class MqttHandoffChannel(ILogger<MqttHandoffChannel>? logger = nul
     private readonly ConcurrentDictionary<Task, byte> _handlers = new();
     private static readonly TimeSpan HandlerDrain = TimeSpan.FromSeconds(5);
 
+    private const string NotConnected =
+        "Handoff channel is not connected: call ConfigureAsync first, or wait until it has reconnected and subscribed again.";
+
     private MqttConnection? _connection;
     private string _namespace = string.Empty;
     private MqttQualityOfServiceLevel _qualityOfService;
@@ -60,8 +63,12 @@ public sealed class MqttHandoffChannel(ILogger<MqttHandoffChannel>? logger = nul
     /// <summary>How many connects have completed, each with its subscriptions restored.</summary>
     internal int ConnectCount => _connection?.ConnectCount ?? 0;
 
-    /// <summary>Whether the channel is connected to the MQTT broker.</summary>
-    public bool IsConnected => _connection?.IsConnected == true;
+    /// <summary>
+    /// Whether the channel is connected to the broker now and subscribed again to its request subscriptions and
+    /// pending reply topics: false after a reconnect until they are. Sends, replies and subscribes are refused
+    /// while it is false.
+    /// </summary>
+    public bool IsConnected => _connection?.IsReady == true;
 
     /// <summary>
     /// Connects to the MQTT broker. Must be called before <see cref="SendAsync{TMessage, TResponse}"/>
@@ -128,7 +135,7 @@ public sealed class MqttHandoffChannel(ILogger<MqttHandoffChannel>? logger = nul
 
         var client = _connection?.Client;
         if (client is null || !IsConnected)
-            throw new InvalidOperationException("Handoff channel is not configured. Call ConfigureAsync first.");
+            throw new InvalidOperationException(NotConnected);
 
         var requestTopic = $"{_namespace}/{topic}/request/{correlationId}";
         var replyTopic = $"{_namespace}/{topic}/reply/{correlationId}";
@@ -190,8 +197,20 @@ public sealed class MqttHandoffChannel(ILogger<MqttHandoffChannel>? logger = nul
 
         var client = _connection?.Client;
         if (client is null || !IsConnected)
-            throw new InvalidOperationException("Handoff channel is not configured. Call ConfigureAsync first.");
+            throw new InvalidOperationException(NotConnected);
 
+        await PublishReplyAsync(client, topic, correlationId, response, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Publishes <paramref name="response"/> on the reply topic of <paramref name="correlationId"/>. Needs the client
+    /// connected only, not subscribed again: a reply subscribes to nothing. A request the broker delivers while the
+    /// channel subscribes again after a reconnect is answered through here.
+    /// </summary>
+    private async Task PublishReplyAsync<TResponse>(
+        IMqttClient client, string topic, string correlationId, TResponse response, CancellationToken ct)
+        where TResponse : class
+    {
         var replyTopic = $"{_namespace}/{topic}/reply/{correlationId}";
         var payload = JsonSerializer.SerializeToUtf8Bytes(response, _jsonOptions);
 
@@ -199,7 +218,7 @@ public sealed class MqttHandoffChannel(ILogger<MqttHandoffChannel>? logger = nul
             .WithTopic(replyTopic)
             .WithPayload(payload)
             .WithQualityOfServiceLevel(_qualityOfService)
-            .Build(), ct);
+            .Build(), ct).ConfigureAwait(false);
 
         _logger.LogDebug("Handoff response published to {Topic}", replyTopic);
     }
@@ -232,7 +251,7 @@ public sealed class MqttHandoffChannel(ILogger<MqttHandoffChannel>? logger = nul
 
         var client = _connection?.Client;
         if (client is null || !IsConnected)
-            throw new InvalidOperationException("Handoff channel is not configured. Call ConfigureAsync first.");
+            throw new InvalidOperationException(NotConnected);
 
         var requestTopicPrefix = $"{_namespace}/{topic}/request/";
         var requestTopicFilter = $"{_namespace}/{topic}/request/#";
@@ -248,7 +267,13 @@ public sealed class MqttHandoffChannel(ILogger<MqttHandoffChannel>? logger = nul
                 fullTopic, correlationId);
 
             var response = await handler(message, token);
-            await CompleteAsync(topic, correlationId, response, token);
+
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            var replyClient = _connection?.Client;
+            if (replyClient is not { IsConnected: true })
+                throw new InvalidOperationException(NotConnected);
+
+            await PublishReplyAsync(replyClient, topic, correlationId, response, token);
         };
 
         await client.SubscribeAsync(

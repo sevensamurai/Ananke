@@ -77,6 +77,23 @@ public sealed record AgentRequest
     public int? MaxOutputTokens { get; init; }
 
     /// <summary>
+    /// How hard the model reasons before it answers. <see langword="null"/>, the default, sends nothing, so the
+    /// provider applies its own default.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// A model that reasons spends its thinking tokens inside <see cref="MaxOutputTokens"/>, so a lower effort also
+    /// leaves more of that limit to the reply.
+    /// </para>
+    /// <para>
+    /// <b>Passed through, not validated.</b> A level a model does not accept is refused by its provider, as
+    /// <see cref="Temperature"/> is, rather than dropped or moved to a level it does accept. An adapter with no way to
+    /// send it refuses a request that sets it.
+    /// </para>
+    /// </remarks>
+    public ReasoningEffort? ReasoningEffort { get; init; }
+
+    /// <summary>
     /// Fields this request carries beside the ones its adapter writes: an endpoint's own parameters, by
     /// their name in the request's JSON, such as OpenRouter's <c>reasoning</c>. <see langword="null"/>, the
     /// default, carries none.

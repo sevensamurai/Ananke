@@ -15,7 +15,8 @@ namespace Ananke.Orchestration.Conformance.NUnit;
 /// public sealed class OpenAIConformanceTests : StreamingAgentModelConformanceTests
 /// {
 ///     protected override IStreamingAgentModel CreateModel() =>
-///         new OpenAIChatAgentModel(StubbedClient(), "gpt-4o-mini");
+///         new OpenAIChatAgentModel(
+///             new ChatClient("gpt-5.4-mini", new ApiKeyCredential("stub-key"), StubbedOptions()));
 /// }
 /// </code>
 /// Wire the adapter to a stub transport rather than a live endpoint — conformance is meant to run

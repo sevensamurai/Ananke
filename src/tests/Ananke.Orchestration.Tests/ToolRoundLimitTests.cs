@@ -498,6 +498,89 @@ public class ToolRoundLimitTests
         model.Requests.Count.ShouldBe(3);
     }
 
+    // The tool loop's first request — a prompt of ~10,000 estimated tokens here — is held to the limit
+    // as every later call is, and is named as the model call: no tool round has run before it.
+
+    [Test]
+    public async Task AgentJob_FirstCallOverTheContextLimit_PostCompaction_ThrowsBeforeAnyCall()
+    {
+        var model = OverflowingAtTheLimit();
+
+        var job = AgentJobFactory.Create<Turn>("limited", model)
+            .WithPrompt(s => s.Input)
+            .WithTools(BulkyProposal())
+            .WithContextLimit(7_000, ContextLimitMode.PostCompaction)
+            .MapResult((s, r) => s with { Output = r })
+            .Build();
+
+        var ex = await Should.ThrowAsync<InvalidOperationException>(
+            () => job.ExecuteAsync(new Turn(new string('q', 40_000))));
+
+        ex.Message.ShouldContain("exceeds the configured limit");
+        ex.Message.ShouldContain("before the model call");
+        model.Requests.ShouldBeEmpty();
+    }
+
+    [Test]
+    public async Task AgentJob_FirstCallOverTheContextLimit_PreCompaction_MeasuresTheRawHistory()
+    {
+        var model = OverflowingAtTheLimit();
+        var strategy = new SendsOnlyAShortNote();
+
+        var job = AgentJobFactory.Create<Turn>("limited", model)
+            .WithPrompt(s => s.Input)
+            .WithTools(BulkyProposal())
+            .WithContextLimit(7_000, ContextLimitMode.PreCompaction)
+            .WithContextStrategy(strategy)
+            .MapResult((s, r) => s with { Output = r })
+            .Build();
+
+        var ex = await Should.ThrowAsync<InvalidOperationException>(
+            () => job.ExecuteAsync(new Turn(new string('q', 40_000))));
+
+        ex.Message.ShouldContain("exceeds the configured limit");
+        ex.Message.ShouldContain("before the model call");
+        model.Requests.ShouldBeEmpty();
+        strategy.Calls.ShouldBe(0);
+    }
+
+    [Test]
+    public async Task AgentJob_FirstCallOverTheContextLimit_PostCompaction_SendsWhatTheStrategyBringsUnder()
+    {
+        var model = new ScriptedAgentModel(ScriptedAgentModel.Say("done"));
+
+        var result = await AgentJobFactory.Create<Turn>("limited", model)
+            .WithPrompt(s => s.Input)
+            .WithTools(BulkyProposal())
+            .WithContextLimit(7_000, ContextLimitMode.PostCompaction)
+            .WithContextStrategy(new SendsOnlyAShortNote())
+            .MapResult((s, r) => s with { Output = r })
+            .Build()
+            .ExecuteAsync(new Turn(new string('q', 40_000)));
+
+        result.Output.ShouldBe("done");
+        model.Requests.Single().Messages.Single().Content.ShouldBe("short");
+    }
+
+    /// <summary>Sends the model one short user message in place of whatever it was given.</summary>
+    private sealed class SendsOnlyAShortNote : IContextStrategy
+    {
+        public int Calls { get; private set; }
+
+        public Task<ContextProjection> ApplyAsync(
+            IReadOnlyList<AgentMessage> messages, string? systemPrompt, ContextBudget budget, CancellationToken ct = default)
+        {
+            Calls++;
+            return Task.FromResult(new ContextProjection
+            {
+                Messages = [AgentMessage.User("short")],
+                ShadowedCount = messages.Count,
+                Reason = ContextShadowReason.Dropped,
+                AppliedBudget = budget.Resolve(int.MaxValue)
+            });
+        }
+    }
+
     private static ToolKit BulkyProposal() => new ToolKit("k")
         .AddTool("look", "Look.", () => ToolResult.Ok("seen"))
         .AddTool("propose", "Propose.", b => { b.EndsTurn().OnExecute(_ => ToolResult.Ok(new string('x', 40_000))); });

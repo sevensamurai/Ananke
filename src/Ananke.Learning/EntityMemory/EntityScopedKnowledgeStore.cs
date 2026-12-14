@@ -8,17 +8,31 @@ namespace Ananke.Learning.EntityMemory;
 /// and delete operations.
 /// </summary>
 /// <remarks>
+/// <para>
 /// A caller's filter is copied with its <see cref="KnowledgeFilter.AnyOf"/>, and the entity is added as an entry, which
 /// a document must match whatever <see cref="KnowledgeFilter.AnyOf"/> holds, so a filter can't reach another entity.
+/// </para>
+/// <para>
+/// As an <see cref="IKnowledgeStoreDecorator"/> it names the store it scopes and the entity, so records steps on it and on
+/// that store, or on another store scoped to the same entity, are refused together (<c>CompositeDocumentRecords</c>),
+/// while steps scoped to different entities are not.
+/// </para>
 /// </remarks>
 /// <param name="inner">The shared knowledge store.</param>
 /// <param name="entityId">The entity to scope to.</param>
-#pragma warning disable ANNKEEXP004 // implements the experimental listing
+#pragma warning disable ANNKEEXP004 // implements the experimental listing and decorator
 public sealed class EntityScopedKnowledgeStore(
-    IKnowledgeStore inner, string entityId) : IListableKnowledgeStore
-#pragma warning restore ANNKEEXP004
+    IKnowledgeStore inner, string entityId) : IListableKnowledgeStore, IKnowledgeStoreDecorator
 {
     internal const string EntityIdMetadataKey = "entity_id";
+
+    /// <inheritdoc />
+    public IKnowledgeStore Inner => inner;
+
+    /// <inheritdoc />
+    /// <remarks>The entity, as <c>entity_id</c>.</remarks>
+    public IReadOnlyDictionary<string, string> Scope { get; } = new Dictionary<string, string> { [EntityIdMetadataKey] = entityId }.AsReadOnly();
+#pragma warning restore ANNKEEXP004
 
     /// <inheritdoc />
     public Task<IReadOnlyList<KnowledgeChunk>> SearchAsync(

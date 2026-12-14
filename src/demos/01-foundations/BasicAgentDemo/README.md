@@ -7,10 +7,12 @@ This demo walks through three progressively richer ways to use Ananke's LLM inte
 ## Quick Start
 
 ```bash
-cd demos/BasicAgentDemo
+cd src/demos/01-foundations/BasicAgentDemo
 # Add your OpenAI key to secrets.json
-dotnet run
+dotnet run -- --level 3
 ```
+
+`dotnet run` alone runs level 0, which needs no key. Level 4 (`--level 4` or `--level all`) is a streaming chat with tracing and also needs `BetterStack:OtlpEndpoint` and `BetterStack:OtlpSourceToken` in `secrets.json`.
 
 ---
 
@@ -21,10 +23,10 @@ dotnet run
 The simplest path: create a model, build a request, call `GenerateAsync`.
 
 ```csharp
-IStreamingAgentModel model = new OpenAIChatAgentModel(
-    new ChatClient("gpt-4.1-mini", new ApiKeyCredential(apiKey)));
+IStreamingAgentModel miniModel = new OpenAIChatAgentModel(
+    new ChatClient(Models.OpenAI.Gpt54Mini, new ApiKeyCredential(apiKey)));
 
-var response = await model.GenerateAsync(new AgentRequest
+var response = await miniModel.GenerateAsync(new AgentRequest
 {
     SystemPrompt = "You are a concise assistant.",
     Messages = [AgentMessage.User("What is the capital of Japan?")]
@@ -35,42 +37,30 @@ No routing, no workflow — just a raw LLM call. Fine for scripts and one-off ta
 
 ### Part 2 — Capability-Based Routing
 
-Register model profiles with capabilities, cost, and intelligence metadata. The `CapabilityModelRouter` then picks the cheapest model that satisfies every request automatically.
+Bind live models to their `ModelCatalog` profiles (capabilities, context window, intelligence and speed), adding your provider's cost rates. The `CapabilityModelRouter` then picks the cheapest model that satisfies every request automatically.
 
 ```csharp
+// miniModel is gpt-5.4-mini (Part 1's model), fullModel is gpt-5.5
+IStreamingAgentModel fullModel = new OpenAIChatAgentModel(
+    new ChatClient(Models.OpenAI.Gpt55, new ApiKeyCredential(apiKey)));
+
+var miniRates = new ModelCostRates(CostPer1KInputTokens: 0.0004m, CostPer1KOutputTokens: 0.0016m);
+var fullRates = new ModelCostRates(CostPer1KInputTokens: 0.002m, CostPer1KOutputTokens: 0.008m);
+
 var router = new CapabilityModelRouter(RoutingStrategy.CheapestFit)
-    .AddModel(new ModelProfile
-    {
-        Name = "gpt-4.1-mini",
-        Model = miniModel,
-        Capabilities = ModelCapability.TextGeneration | ModelCapability.ToolCalling
-                     | ModelCapability.StructuredOutput | ModelCapability.LargeContext,
-        IntelligenceTier = 2,
-        CostPer1KTokens = 0.40m,
-        MaxContextTokens = 1_047_576,
-        SpeedTier = 4
-    })
-    .AddModel(new ModelProfile
-    {
-        Name = "gpt-4.1",
-        Model = fullModel,
-        Capabilities = ModelCapability.TextGeneration | ModelCapability.CodeGeneration
-                     | ModelCapability.Reasoning | ModelCapability.ToolCalling
-                     | ModelCapability.StructuredOutput | ModelCapability.LargeContext,
-        IntelligenceTier = 4,
-        CostPer1KTokens = 2.00m,
-        MaxContextTokens = 1_047_576,
-        SpeedTier = 3
-    });
+    .AddModel(ModelCatalog.OpenAI.Gpt54Mini.ToProfile(miniModel, miniRates))
+    .AddModel(ModelCatalog.OpenAI.Gpt55.ToProfile(fullModel, fullRates));
 ```
 
 The router selects based on requirements — either inferred from the request structure or tagged explicitly:
 
 ```csharp
-// Simple text → gpt-4.1-mini (cheapest that satisfies TextGeneration)
+// Simple text → gpt-5.4-mini (cheapest that satisfies TextGeneration)
 router.Select(simpleRequest);
 
-// Reasoning + high intelligence → gpt-4.1 (only candidate with tier ≥ 3)
+// Reasoning + intelligence ≥ 3 (what the demo asks) → still gpt-5.4-mini:
+// it has Reasoning, is tier 4 and costs less.
+// With .WithMinIntelligence(5) → gpt-5.5, the only tier 5 candidate.
 var request = new AgentRequest { ... }
     .WithRequiredCapabilities(ModelCapability.Reasoning)
     .WithMinIntelligence(3);
@@ -82,13 +72,13 @@ router.Select(request);
 The same router plugs into `AgentJob.Builder` via the existing `IModelRouter` interface. Different jobs in the same workflow can hit different models without any manual switching:
 
 ```csharp
-// gather job — needs ToolCalling → mini (cheaper)
+// gather job — needs ToolCalling → gpt-5.4-mini (cheaper)
 var gatherJob = new AgentJob<ResearchState, GatherResult>
     .Builder("gather", router)
     .WithTools(researchTools)
     ...
 
-// analyze job — needs Reasoning → full (only candidate)
+// analyze job — routed by what its own request needs
 var analyzeJob = new AgentJob<ResearchState, AnalysisResult>
     .Builder("analyze", router)
     ...

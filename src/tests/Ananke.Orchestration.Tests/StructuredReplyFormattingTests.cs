@@ -107,6 +107,133 @@ public class StructuredReplyFormattingTests
         model.Requests.Count.ShouldBe(1, "the repair would have sent past the limit");
     }
 
+    // Under PreCompaction the coercion, repair and no-tools calls are held to the limit on the raw
+    // history, as the tool loop's calls are: ~10,000 estimated tokens here, against a limit of 7,000
+    // that what the strategy sends is far under.
+
+    [Test]
+    public async Task AgentJob_PreCompaction_CoercionCallOverTheLimitOnTheRawHistory_Throws()
+    {
+        var model = new ScriptedAgentModel(
+            ScriptedAgentModel.Say(Words(8_000)),
+            ScriptedAgentModel.Say("""{"Value":"blue"}"""));
+
+        var job = AgentJobFactory.Create<Turn, Answer>("s", model)
+            .WithPrompt(s => s.Input)
+            .WithTools(new ToolKit("k").AddTool("look", "Looks", () => ToolResult.Ok("blue")))
+            .WithContextLimit(7_000, ContextLimitMode.PreCompaction)
+            .WithContextStrategy(new SendsOnlyAShortNote())
+            .MapResult((s, a) => s with { Output = a.Value })
+            .Build();
+
+        var ex = await Should.ThrowAsync<InvalidOperationException>(() => job.ExecuteAsync(new Turn("colour?")));
+
+        ex.Message.ShouldContain("exceeds the configured limit");
+        model.Requests.Count.ShouldBe(1, "the coercion call is refused before it is sent");
+    }
+
+    [Test]
+    public async Task AgentJob_PreCompaction_RepairRoundOverTheLimitOnTheRawHistory_Throws()
+    {
+        var model = new ScriptedAgentModel(
+            ScriptedAgentModel.Say("not json " + Words(8_000)),
+            ScriptedAgentModel.Say("""{"Value":"blue"}"""));
+
+        var job = AgentJobFactory.Create<Turn, Answer>("s", model)
+            .WithPrompt(s => s.Input)
+            .WithContextLimit(7_000, ContextLimitMode.PreCompaction)
+            .WithContextStrategy(new SendsOnlyAShortNote())
+            .MapResult((s, a) => s with { Output = a.Value })
+            .Build();
+
+        var ex = await Should.ThrowAsync<InvalidOperationException>(() => job.ExecuteAsync(new Turn("colour?")));
+
+        ex.Message.ShouldContain("exceeds the configured limit");
+        model.Requests.Count.ShouldBe(1, "the repair round is refused before it is sent");
+    }
+
+    [Test]
+    public async Task AgentJob_PreCompaction_NoToolsCallOverTheLimitOnTheRawHistory_ThrowsWithoutCompacting()
+    {
+        var model = new ScriptedAgentModel(ScriptedAgentModel.Say("""{"Value":"blue"}"""));
+        var strategy = new SendsOnlyAShortNote();
+
+        var job = AgentJobFactory.Create<Turn, Answer>("s", model)
+            .WithPrompt(s => s.Input)
+            .WithContextLimit(7_000, ContextLimitMode.PreCompaction)
+            .WithContextStrategy(strategy)
+            .MapResult((s, a) => s with { Output = a.Value })
+            .Build();
+
+        var ex = await Should.ThrowAsync<InvalidOperationException>(
+            () => job.ExecuteAsync(new Turn(new string('q', 40_000))));
+
+        ex.Message.ShouldContain("before the model call");
+        model.Requests.ShouldBeEmpty();
+        strategy.Calls.ShouldBe(0);
+    }
+
+    [Test]
+    public async Task AgentJob_PostCompaction_NoToolsCallOverTheLimitOnTheRawHistory_SendsWhatTheStrategyBringsUnder()
+    {
+        var model = new ScriptedAgentModel(ScriptedAgentModel.Say("""{"Value":"blue"}"""));
+
+        var result = await AgentJobFactory.Create<Turn, Answer>("s", model)
+            .WithPrompt(s => s.Input)
+            .WithContextLimit(7_000)
+            .WithContextStrategy(new SendsOnlyAShortNote())
+            .MapResult((s, a) => s with { Output = a.Value })
+            .Build()
+            .ExecuteAsync(new Turn(new string('q', 40_000)));
+
+        result.Output.ShouldBe("blue");
+        model.Requests.Single().Messages.Single().Content.ShouldBe("short");
+    }
+
+    [Test]
+    public async Task AgentJob_CoercionCall_IsMeasuredWithoutTheToolsItDoesNotOffer()
+    {
+        // ~5,000 estimated tokens of tool schema, sent with every call of the tool loop; the
+        // coercion call offers no tools, and its ~3,000 tokens of history fit the limit alone.
+        var model = new ScriptedAgentModel(
+            ScriptedAgentModel.Say(Words(2_000)),
+            ScriptedAgentModel.Say("""{"Value":"blue"}"""));
+
+        var result = await AgentJobFactory.Create<Turn, Answer>("s", model)
+            .WithPrompt(s => s.Input)
+            .WithTools(new ToolKit("k").AddTool("look", new string('d', 20_000), () => ToolResult.Ok("blue")))
+            .WithContextLimit(7_000)
+            .MapResult((s, a) => s with { Output = a.Value })
+            .Build()
+            .ExecuteAsync(new Turn("colour?"));
+
+        result.Output.ShouldBe("blue");
+        model.Requests.Count.ShouldBe(2);
+        model.Requests[^1].Tools.ShouldBeNull();
+    }
+
+    [Test]
+    public async Task AgentJob_CoercionCall_IsCompactedWithoutReservingRoomForTools()
+    {
+        var model = new ScriptedAgentModel(
+            ScriptedAgentModel.Say("thinking"),
+            ScriptedAgentModel.Say("""{"Value":"blue"}"""));
+        var strategy = new RecordsBudgets();
+
+        await AgentJobFactory.Create<Turn, Answer>("s", model)
+            .WithPrompt(s => s.Input)
+            .WithTools(new ToolKit("k").AddTool("look", new string('d', 20_000), () => ToolResult.Ok("blue")))
+            .WithContextLimit(7_000)
+            .WithContextStrategy(strategy)
+            .MapResult((s, a) => s with { Output = a.Value })
+            .Build()
+            .ExecuteAsync(new Turn("colour?"));
+
+        strategy.Budgets.Count.ShouldBe(2);
+        strategy.Budgets[0].ReservedTokens.ShouldBeGreaterThan(5_000);
+        strategy.Budgets[^1].ReservedTokens.ShouldBe(0);
+    }
+
     [Test]
     public async Task AgentJob_WithAnswerFromText_TakesTheTurnsLastText_AndMakesNoSecondCall()
     {
@@ -143,6 +270,41 @@ public class StructuredReplyFormattingTests
                 AppliedBudget = budget.Resolve(int.MaxValue)
             });
     }
+
+    /// <summary>Sends what it was given, and keeps the budget of each call.</summary>
+    private sealed class RecordsBudgets : IContextStrategy
+    {
+        public List<ContextBudget> Budgets { get; } = [];
+
+        public Task<ContextProjection> ApplyAsync(
+            IReadOnlyList<AgentMessage> messages, string? systemPrompt, ContextBudget budget, CancellationToken ct = default)
+        {
+            Budgets.Add(budget);
+            return Task.FromResult(ContextProjection.Unchanged(messages, budget.Resolve(int.MaxValue)));
+        }
+    }
+
+    /// <summary>Sends the model one short user message in place of whatever it was given.</summary>
+    private sealed class SendsOnlyAShortNote : IContextStrategy
+    {
+        public int Calls { get; private set; }
+
+        public Task<ContextProjection> ApplyAsync(
+            IReadOnlyList<AgentMessage> messages, string? systemPrompt, ContextBudget budget, CancellationToken ct = default)
+        {
+            Calls++;
+            return Task.FromResult(new ContextProjection
+            {
+                Messages = [AgentMessage.User("short")],
+                ShadowedCount = messages.Count,
+                Reason = ContextShadowReason.Dropped,
+                AppliedBudget = budget.Resolve(int.MaxValue)
+            });
+        }
+    }
+
+    /// <summary>A reply of <paramref name="count"/> distinct words, about six characters each, so it reads as no repeated output.</summary>
+    private static string Words(int count) => string.Join(' ', Enumerable.Range(0, count).Select(i => $"w{i}"));
 
     private static AgentJob<Turn, Answer> Job(ScriptedAgentModel model) =>
         AgentJobFactory.Create<Turn, Answer>("s", model)

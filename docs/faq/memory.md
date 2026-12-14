@@ -22,21 +22,41 @@ Ananke provides three complementary memory layers:
 RAG (Retrieval-Augmented Generation) gives agents access to a searchable knowledge base built
 from your own documents. Ananke's ingestion pipeline:
 
-1. **Extract** — parse PDFs and Markdown into normalized text (`Ananke.Documents`)
+1. **Extract** — parse PDFs, Markdown and plain text into normalized text (`Ananke.Documents`)
 2. **Chunk** — split with heading-aware sliding windows and configurable overlap
-3. **Embed** — generate vector embeddings via `IEmbeddingModel` (OpenAI text-embedding-3)
-4. **Store** — index in `IKnowledgeStore` for semantic vector search
+3. **Embed** — generate vector embeddings via `IEmbeddingModel` (OpenAI's text-embedding-3, any
+   OpenAI-compatible endpoint such as Ollama, Gemini with `GeminiEmbeddingModel`, or a local ONNX
+   model with `Ananke.Embeddings.Onnx`)
+4. **Store** — index in `IKnowledgeStore`, searched by embedding (`Dense`), by keyword (`Sparse`)
+   or both (`Hybrid`), depending on the store
 
 Agents search it with `KnowledgeSearchTool` and can ingest new documents via `KnowledgeTools`.
+
+### What happens when I index a document again?
+
+Only the chunks the processor wrote for that source are replaced. A chunk's id comes from its
+text (`{source}:chunk:{hash}`), not its position, so an unchanged passage keeps its id, and
+metadata your code gave it stays when the store can list (in-memory, Postgres, Qdrant). Anything
+else your code stored under the same `source`, such as a note against a passage, is kept. See
+[06 — Long-Term Memory](../guides/06-memory.md).
 
 ### What vector databases are supported?
 
 | Store | Package | Notes |
 |---|---|---|
-| In-memory | `Ananke.Orchestration` | Zero-config, for dev and testing |
-| Qdrant | `Ananke.Qdrant` | Persistent, distributed, production-ready |
+| In-memory | `Ananke.Orchestration.Knowledge` | Zero-config; embedding, keyword and hybrid search |
+| Postgres (pgvector) | `Ananke.Postgres` | Persistent; embedding, keyword and hybrid search |
+| Qdrant | `Ananke.Qdrant` | Persistent, distributed; embedding search only |
 
 Additional providers can be added by implementing `IKnowledgeStore`.
+
+### How well does its retrieval work?
+
+[Knowledge Benchmarks](../benchmarks.md) has the figures, run on MultiHop-RAG, MuSiQue and BEIR's
+SciFact in memory and on Postgres. At finding documents, vector search matches the embedder's
+published figure and keyword search is level with BM25 or just below it; at answering from several
+articles, it is at least as good as Cognee, not shown better; on chains one search cannot follow,
+it is weak. The page says what the figures do not show, and how to run them again.
 
 ### What is the Knowledge Catalog?
 

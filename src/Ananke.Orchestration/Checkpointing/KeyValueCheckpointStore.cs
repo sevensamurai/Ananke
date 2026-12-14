@@ -64,7 +64,12 @@ public sealed class KeyValueCheckpointStore(
     }
 
     /// <inheritdoc />
-    /// <remarks>A value that is not a checkpoint is logged as a warning and loads as <see langword="null"/>.</remarks>
+    /// <remarks>
+    /// A value that is not a checkpoint, or one whose state no longer reads as <typeparamref name="TState"/> (its
+    /// shape changed, or <typeparamref name="TState"/> is an interface or a type the serializer cannot read), is
+    /// logged as a warning and loads as <see langword="null"/>; <see cref="ExistsAsync"/> still answers
+    /// <see langword="true"/> for the latter.
+    /// </remarks>
     public async Task<Checkpoint<TState>?> LoadAsync<TState>(string executionId, CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
@@ -95,7 +100,7 @@ public sealed class KeyValueCheckpointStore(
 
     /// <summary>
     /// The value under <paramref name="executionId"/>'s key as <typeparamref name="T"/>; <see langword="null"/> when
-    /// the key is missing or its value is not valid JSON, which is logged as a warning.
+    /// the key is missing or its value does not read as <typeparamref name="T"/>, which is logged as a warning.
     /// </summary>
     private async Task<T?> ReadAsync<T>(string executionId, CancellationToken ct) where T : class
     {
@@ -107,9 +112,11 @@ public sealed class KeyValueCheckpointStore(
         {
             return JsonSerializer.Deserialize<T>(json, ReadOptions);
         }
-        catch (JsonException ex)
+        // NotSupportedException: T cannot be created (an interface or abstract state). InvalidOperationException: T's
+        // shape cannot be read (a constructor parameter that binds to no property, names that differ only by case).
+        catch (Exception ex) when (ex is JsonException or NotSupportedException or InvalidOperationException)
         {
-            _logger.LogWarning(ex, "Corrupt checkpoint for execution {ExecutionId}", executionId);
+            _logger.LogWarning(ex, "Unreadable checkpoint for execution {ExecutionId}", executionId);
             return null;
         }
     }

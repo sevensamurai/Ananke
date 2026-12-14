@@ -105,7 +105,7 @@ public sealed class PostgresKnowledgeCatalog : IKnowledgeCatalog
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(source);
         await EnsureAsync(ct).ConfigureAwait(false);
-        await using var command = _dataSource.CreateCommand($"SELECT {Columns}, 0 FROM {_schema.Table} WHERE $1 = ANY(replaces)");
+        await using var command = _dataSource.CreateCommand(ReplacingQuery);
         command.Parameters.Add(new NpgsqlParameter { Value = source });
         return [.. (await ReadAsync(command, ct).ConfigureAwait(false)).Select(r => r.Entry)];
     }
@@ -152,6 +152,9 @@ public sealed class PostgresKnowledgeCatalog : IKnowledgeCatalog
 
     private const string Columns = "source, summary, keywords, category, indexed_at, chunk_count, superseded_by, effective_at, replaces, fields";
 
+    /// <summary>What <see cref="GetReplacingAsync"/> runs; <c>$1</c> is the source.</summary>
+    internal string ReplacingQuery => $"SELECT {Columns}, 0 FROM {_schema.Table} WHERE replaces @> ARRAY[$1]";
+
     private Task EnsureAsync(CancellationToken ct) =>
         _schema.EnsureAsync(
             "source text PRIMARY KEY, summary text NOT NULL, keywords text[] NOT NULL, category text NOT NULL, " +
@@ -161,6 +164,7 @@ public sealed class PostgresKnowledgeCatalog : IKnowledgeCatalog
                 "ALTER TABLE {0} ADD COLUMN IF NOT EXISTS effective_at timestamptz",
                 "ALTER TABLE {0} ADD COLUMN IF NOT EXISTS replaces text[] NOT NULL DEFAULT '{{}}'",
                 "ALTER TABLE {0} ADD COLUMN IF NOT EXISTS fields jsonb NOT NULL DEFAULT '{{}}'",
+                $"CREATE INDEX IF NOT EXISTS {_schema.IndexName("replaces")} ON {{0}} USING gin (replaces)",
             ],
             ct);
 

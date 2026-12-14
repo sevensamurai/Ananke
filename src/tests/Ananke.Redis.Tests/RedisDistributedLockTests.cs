@@ -185,6 +185,31 @@ public sealed class RedisDistributedLockTests
     }
 
     [Test]
+    public async Task SetValueAsync_ExpiryMaxValue_StoresValue()
+    {
+        await using var redisLock = NewLock(_ => { });
+        var key = NewKey();
+
+        await redisLock.SetValueAsync(key, "v", TimeSpan.MaxValue).WaitAsync(Timeout);
+
+        (await redisLock.GetValueAsync(key).WaitAsync(Timeout)).ShouldBe("v");
+        // StackExchange.Redis sends TimeSpan.MaxValue as no expiry.
+        (await _admin!.GetDatabase().KeyTimeToLiveAsync(key)).ShouldBeNull();
+    }
+
+    [Test]
+    public async Task SetValueAsync_ExpiryJustUnderMaxValue_StoresValueWithTimeToLive()
+    {
+        await using var redisLock = NewLock(_ => { });
+        var key = NewKey();
+
+        await redisLock.SetValueAsync(key, "v", TimeSpan.MaxValue - TimeSpan.FromDays(1)).WaitAsync(Timeout);
+
+        (await redisLock.GetValueAsync(key).WaitAsync(Timeout)).ShouldBe("v");
+        (await _admin!.GetDatabase().KeyTimeToLiveAsync(key)).ShouldNotBeNull();
+    }
+
+    [Test]
     public async Task AddRedis_HostRegisteredConnection_IsUsedAndLeftOpen()
     {
         await using var host = await ConnectionMultiplexer.ConnectAsync($"{Endpoint},password={Password}");

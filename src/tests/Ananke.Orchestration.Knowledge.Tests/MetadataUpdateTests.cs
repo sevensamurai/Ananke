@@ -42,6 +42,12 @@ public class MetadataUpdateTests
     [TestCase(Wrapping.None)]
     [TestCase(Wrapping.Linked)]
     [TestCase(Wrapping.CatalogAware)]
+    public Task UpdateMetadata_KeyAddedSinceListed_KeepsTheWrite(Wrapping wrapping) =>
+        MetadataUpdateCases.UpdateMetadata_KeyAddedSinceListed_KeepsTheWrite(NewStore(wrapping));
+
+    [TestCase(Wrapping.None)]
+    [TestCase(Wrapping.Linked)]
+    [TestCase(Wrapping.CatalogAware)]
     public Task UpdateMetadata_DeletedSinceListed_StaysDeleted(Wrapping wrapping) =>
         MetadataUpdateCases.UpdateMetadata_DeletedSinceListed_StaysDeleted(NewStore(wrapping));
 }

@@ -11,7 +11,8 @@ permissions:
 
 jobs:
   # Pull requests get no job here: card verify (scripts/ci.sh) gates a merge. This job runs the
-  # same script before publish, so the two never list different checks.
+  # same script before publish, so the two never list different checks, and publish pushes the
+  # packages it packed and checked (the container-backed tests run only with CI_CONTAINERS=1).
   build:
     runs-on: ubuntu-latest
     permissions:
@@ -30,6 +31,16 @@ jobs:
 
       - name: Check, build and test
         run: bash scripts/ci.sh
+
+      - name: Upload packages
+        uses: actions/upload-artifact@v7
+        with:
+          name: packages
+          # Every .nupkg and .snupkg scripts/ci.sh packed and checked.
+          path: artifacts/ci/packages
+          if-no-files-found: error
+          # Long enough to re-run a failed publish job on its own a few days later.
+          retention-days: 7
 
   publish:
     needs: build
@@ -53,11 +64,12 @@ jobs:
         with:
           global-json-file: global.json
 
-      - name: Pack
-        run: |
-          dotnet restore src/Ananke.slnx
-          dotnet build src/Ananke.slnx --configuration Release
-          dotnet pack src/Ananke.slnx --configuration Release --no-build --output ./packages
+      # The build job's packages: publish restores, builds and packs nothing of its own.
+      - name: Download packages
+        uses: actions/download-artifact@v8
+        with:
+          name: packages
+          path: packages
 
       - name: NuGet login (trusted publishing)
         uses: NuGet/login@v1
@@ -68,14 +80,16 @@ jobs:
       - name: Publish Ananke packages to NuGet
         run: |
           for pkg in ./packages/Ananke*.nupkg; do
-            [ -f "$pkg" ] && dotnet nuget push "$pkg" --api-key ${{ steps.nuget-login.outputs.NUGET_API_KEY }} --source https://api.nuget.org/v3/index.json --skip-duplicate
+            [ -f "$pkg" ] || continue
+            dotnet nuget push "$pkg" --api-key ${{ steps.nuget-login.outputs.NUGET_API_KEY }} --source https://api.nuget.org/v3/index.json --skip-duplicate
           done
 
       - name: Publish nnke tools to NuGet
         # Covers: nnke
         run: |
           for pkg in ./packages/nnke*.nupkg; do
-            [ -f "$pkg" ] && dotnet nuget push "$pkg" --api-key ${{ steps.nuget-login.outputs.NUGET_API_KEY }} --source https://api.nuget.org/v3/index.json --skip-duplicate
+            [ -f "$pkg" ] || continue
+            dotnet nuget push "$pkg" --api-key ${{ steps.nuget-login.outputs.NUGET_API_KEY }} --source https://api.nuget.org/v3/index.json --skip-duplicate
           done
 
       - name: Read version from Directory.Build.props

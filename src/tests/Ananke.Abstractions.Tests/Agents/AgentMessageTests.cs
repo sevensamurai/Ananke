@@ -270,6 +270,19 @@ public class TokenUsageTests
     }
 
     [Test]
+    public void Add_CacheWriteTokens_SummedWhereBothCarryThemAndKeptWhereOneDoes()
+    {
+        var written = new TokenUsage { InputTokens = 10, OutputTokens = 5, CacheWriteTokens = 4 };
+        var also = new TokenUsage { InputTokens = 10, OutputTokens = 5, CacheWriteTokens = 3 };
+        var silent = new TokenUsage { InputTokens = 10, OutputTokens = 5 };
+
+        written.Add(also).CacheWriteTokens.ShouldBe(7);
+        silent.Add(written).CacheWriteTokens.ShouldBe(4);
+        written.Add(silent).CacheWriteTokens.ShouldBe(4);
+        silent.Add(silent).CacheWriteTokens.ShouldBeNull();
+    }
+
+    [Test]
     public void Zero_HasAllZeroFields()
     {
         TokenUsage.Zero.InputTokens.ShouldBe(0);
