@@ -53,7 +53,7 @@ name: research-pipeline
 models:
   fast:
     provider: openai
-    model: gpt-4.1-mini
+    model: gpt-5.6-terra
   local:
     provider: openai
     model: llama3.2
@@ -117,7 +117,7 @@ Full syntax reference: **[docs/workflow-dsl.md](https://github.com/sevensamurai/
 | `WorkflowDiagramExtensions` | `.ToMermaid()` export for any validated workflow graph |
 | `AgentTextResponse` | Default structured response type for agent jobs that return plain text |
 | `WorkflowDslParser` | Internal DSL parser — direct, fork, join, router, loop, subflow, interrupt, ask |
-| `ModelCatalog` | Validates `model:` strings in manifests against known provider models; flags ambiguous bare family names (`sonnet`, `gpt-5`) |
+| `ModelCatalog` | Validates `model:` strings in manifests against known provider models; flags ambiguous bare family names (`sonnet`, `gpt-5.6`) |
 
 ## Keeping the model catalog current
 
@@ -130,11 +130,12 @@ touches provider models, or at minimum once per release cycle:
 1. Check each provider's current model lineup (OpenAI's [models page](https://developers.openai.com/api/docs/models),
    Anthropic's [models overview](https://docs.claude.com/en/docs/about-claude/models), Google's
    [Gemini models page](https://ai.google.dev/gemini-api/docs/models)) against `Models.cs`.
-2. Add new constants; register them in both `ModelCatalog`s (`Families`/`KnownModels` here,
-   a `ModelProfileTemplate` in Orchestration's).
+2. Add new constants; register them in both `ModelCatalog`s (`Families` here, a
+   `ModelProfileTemplate` in Orchestration's). The known models here are read from the `Models`
+   constants, so a new constant needs no entry for that.
 3. Run `ModelConstantsConformanceTests` (`Ananke.Orchestration.Tests`) — it fails loudly if a
-   constant is missing from either catalog, so it's the fastest way to confirm the update is
-   complete.
+   constant has no `ModelProfileTemplate` in Orchestration's catalog. Nothing checks `Families`
+   per model: check a new versioned model is in its family by hand.
 4. Don't guess at unconfirmed / preview-only models — if a provider announces something not yet
    generally available, leave it out until it's actually reachable via the API.
 

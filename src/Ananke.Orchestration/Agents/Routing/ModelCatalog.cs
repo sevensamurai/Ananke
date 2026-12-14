@@ -57,6 +57,38 @@ public sealed record ModelProfileTemplate
     public ModelClassification Classification { get; init; } = ModelClassification.Unspecified;
 
     /// <summary>
+    /// What the provider charges for an input token read from its prompt cache, as a multiple of its input rate, or
+    /// <see langword="null"/> when the catalog records none.
+    /// </summary>
+    public decimal? CachedInputRateMultiplier { get; init; }
+
+    /// <summary>
+    /// What the provider charges for an input token written to its prompt cache, as a multiple of its input rate, or
+    /// <see langword="null"/> when the catalog records none.
+    /// </summary>
+    public decimal? CacheWriteRateMultiplier { get; init; }
+
+    /// <summary>
+    /// <paramref name="rates"/> with this model's cache rates, worked out from its input rate by
+    /// <see cref="CachedInputRateMultiplier"/> and <see cref="CacheWriteRateMultiplier"/>. A cache rate
+    /// <paramref name="rates"/> already sets is kept.
+    /// </summary>
+    /// <example>
+    /// <code>
+    /// var rates = ModelCatalog.Anthropic.ClaudeOpus5_5.WithCacheRates(ModelCostRates.PerMillion(input: 4m, output: 20m));
+    /// </code>
+    /// </example>
+    public ModelCostRates WithCacheRates(ModelCostRates rates)
+    {
+        ArgumentNullException.ThrowIfNull(rates);
+        return rates with
+        {
+            CostPer1KCachedInputTokens = rates.CostPer1KCachedInputTokens ?? rates.CostPer1KInputTokens * CachedInputRateMultiplier,
+            CostPer1KCacheWriteTokens = rates.CostPer1KCacheWriteTokens ?? rates.CostPer1KInputTokens * CacheWriteRateMultiplier
+        };
+    }
+
+    /// <summary>
     /// Creates a complete <see cref="ModelProfile"/> by binding this template
     /// to a live <paramref name="model"/> instance with explicit cost <paramref name="rates"/>.
     /// Use <see cref="ModelCostRates.Zero"/> for local / self-hosted models.
@@ -74,6 +106,8 @@ public sealed record ModelProfileTemplate
             CostPer1KTokens = (rates.CostPer1KInputTokens + rates.CostPer1KOutputTokens) / 2m,
             CostPer1KInputTokens = rates.CostPer1KInputTokens,
             CostPer1KOutputTokens = rates.CostPer1KOutputTokens,
+            CostPer1KCachedInputTokens = rates.CostPer1KCachedInputTokens,
+            CostPer1KCacheWriteTokens = rates.CostPer1KCacheWriteTokens,
             MaxContextTokens = MaxContextTokens,
             SpeedTier = SpeedTier,
             Status = Status,
@@ -100,6 +134,8 @@ public sealed record ModelProfileTemplate
 /// intelligence tiers, and speed tiers — that do not change after a model's release.
 /// <b>Pricing is intentionally excluded</b> because it changes frequently; supply your
 /// current rates via <see cref="ModelProfileTemplate.ToProfile(IAgentModel, ModelCostRates)"/>.
+/// What a template records of price is how a provider's prompt-cache tokens are priced against its input rate
+/// (<see cref="ModelProfileTemplate.WithCacheRates"/>).
 /// </para>
 /// </summary>
 /// <example>
@@ -143,6 +179,7 @@ public static class ModelCatalog
         Anthropic.ClaudeOpus4_8, Anthropic.ClaudeSonnet4_6, Anthropic.ClaudeHaiku4_5,
         Anthropic.ClaudeSonnet5, Anthropic.ClaudeOpus5, Anthropic.ClaudeFable5,
         Anthropic.ClaudeSonnet5_5, Anthropic.ClaudeOpus5_5, Anthropic.ClaudeFable5_1,
+        Anthropic.ClaudeHaiku5_5, Anthropic.ClaudeFable5_2,
 
         // Google
         Google.Gemini3_1Pro,
@@ -380,39 +417,52 @@ public static class ModelCatalog
 
         /// <summary>Claude Opus 4.8 — prior-generation frontier reasoning model.</summary>
         public static ModelProfileTemplate ClaudeOpus4_8 { get; } =
-            CreateTemplate(Models.Anthropic.Opus48, FrontierModel, intelligenceTier: 5, maxContextTokens: 1_000_000, speedTier: 2, family: "claude");
+            Caching(CreateTemplate(Models.Anthropic.Opus48, FrontierModel, intelligenceTier: 5, maxContextTokens: 1_000_000, speedTier: 2, family: "claude"), read: 0.1m);
 
         /// <summary>Claude Sonnet 4.6 — prior-generation balanced frontier model.</summary>
         public static ModelProfileTemplate ClaudeSonnet4_6 { get; } =
-            CreateTemplate(Models.Anthropic.Sonnet46, FrontierModel, intelligenceTier: 4, maxContextTokens: 1_000_000, speedTier: 3, family: "claude");
+            Caching(CreateTemplate(Models.Anthropic.Sonnet46, FrontierModel, intelligenceTier: 4, maxContextTokens: 1_000_000, speedTier: 3, family: "claude"), read: 0.1m);
 
-        /// <summary>Claude Haiku 4.5 — current-generation fast model (no Reasoning, by design).</summary>
+        /// <summary>Claude Haiku 4.5 — legacy fast model (no Reasoning, by design).</summary>
         public static ModelProfileTemplate ClaudeHaiku4_5 { get; } =
-            CreateTemplate(Models.Anthropic.Haiku45, FullModel | ModelCapability.Vision, intelligenceTier: 3, maxContextTokens: 200_000, speedTier: 5, family: "claude");
+            Caching(CreateTemplate(Models.Anthropic.Haiku45, FullModel | ModelCapability.Vision, intelligenceTier: 3, maxContextTokens: 200_000, speedTier: 5, family: "claude"), read: 0.1m);
 
         /// <summary>Claude Sonnet 5 — legacy balanced frontier model.</summary>
         public static ModelProfileTemplate ClaudeSonnet5 { get; } =
-            CreateTemplate(Models.Anthropic.Sonnet5, FrontierModel, intelligenceTier: 4, maxContextTokens: 1_000_000, speedTier: 3, family: "claude");
+            Caching(CreateTemplate(Models.Anthropic.Sonnet5, FrontierModel, intelligenceTier: 4, maxContextTokens: 1_000_000, speedTier: 3, family: "claude"), read: 0.1m);
 
         /// <summary>Claude Opus 5 — legacy, complex agentic coding and enterprise work.</summary>
         public static ModelProfileTemplate ClaudeOpus5 { get; } =
-            CreateTemplate(Models.Anthropic.Opus5, FrontierModel, intelligenceTier: 5, maxContextTokens: 1_000_000, speedTier: 2, family: "claude");
+            Caching(CreateTemplate(Models.Anthropic.Opus5, FrontierModel, intelligenceTier: 5, maxContextTokens: 1_000_000, speedTier: 2, family: "claude"), read: 0.1m);
 
         /// <summary>Claude Fable 5 — legacy Mythos-class frontier model, complex reasoning.</summary>
         public static ModelProfileTemplate ClaudeFable5 { get; } =
-            CreateTemplate(Models.Anthropic.Fable5, FrontierModel, intelligenceTier: 5, maxContextTokens: 1_000_000, speedTier: 2, family: "claude");
+            Caching(CreateTemplate(Models.Anthropic.Fable5, FrontierModel, intelligenceTier: 5, maxContextTokens: 1_000_000, speedTier: 2, family: "claude"), read: 0.1m);
 
         /// <summary>Claude Sonnet 5.5 — current generation, the best combination of speed and intelligence.</summary>
         public static ModelProfileTemplate ClaudeSonnet5_5 { get; } =
-            CreateTemplate(Models.Anthropic.Sonnet55, FrontierModel, intelligenceTier: 4, maxContextTokens: 1_000_000, speedTier: 3, family: "claude");
+            Caching(CreateTemplate(Models.Anthropic.Sonnet55, FrontierModel, intelligenceTier: 4, maxContextTokens: 1_000_000, speedTier: 3, family: "claude"), read: 0.05m);
 
         /// <summary>Claude Opus 5.5 — current generation, long-running agentic coding and knowledge work.</summary>
         public static ModelProfileTemplate ClaudeOpus5_5 { get; } =
-            CreateTemplate(Models.Anthropic.Opus55, FrontierModel, intelligenceTier: 5, maxContextTokens: 1_000_000, speedTier: 2, family: "claude");
+            Caching(CreateTemplate(Models.Anthropic.Opus55, FrontierModel, intelligenceTier: 5, maxContextTokens: 1_000_000, speedTier: 2, family: "claude"), read: 0.05m);
 
-        /// <summary>Claude Fable 5.1 — current generation, demanding reasoning and long-horizon agentic work.</summary>
+        /// <summary>Claude Fable 5.1 — legacy, demanding reasoning and long-horizon agentic work.</summary>
         public static ModelProfileTemplate ClaudeFable5_1 { get; } =
-            CreateTemplate(Models.Anthropic.Fable51, FrontierModel, intelligenceTier: 5, maxContextTokens: 1_000_000, speedTier: 2, family: "claude");
+            Caching(CreateTemplate(Models.Anthropic.Fable51, FrontierModel, intelligenceTier: 5, maxContextTokens: 1_000_000, speedTier: 2, family: "claude"), read: 0.025m);
+
+        /// <summary>Claude Haiku 5.5 — current-generation fast model, with adaptive thinking.</summary>
+        public static ModelProfileTemplate ClaudeHaiku5_5 { get; } =
+            Caching(CreateTemplate(Models.Anthropic.Haiku55, FrontierModel, intelligenceTier: 3, maxContextTokens: 1_000_000, speedTier: 5, family: "claude"), read: 0.1m);
+
+        /// <summary>Claude Fable 5.2 — current generation, Anthropic's most capable widely released model.</summary>
+        public static ModelProfileTemplate ClaudeFable5_2 { get; } =
+            Caching(CreateTemplate(Models.Anthropic.Fable52, FrontierModel, intelligenceTier: 5, maxContextTokens: 1_000_000, speedTier: 2, family: "claude"), read: 0.025m);
+
+        // Anthropic prices prompt-cache tokens against the input rate: a read at a fraction of it that differs by
+        // model, a write at the default five-minute lifetime at 1.25 times it.
+        private static ModelProfileTemplate Caching(ModelProfileTemplate template, decimal read) =>
+            template with { CachedInputRateMultiplier = read, CacheWriteRateMultiplier = 1.25m };
 
 #pragma warning restore ANNKE001
     }

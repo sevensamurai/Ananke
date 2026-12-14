@@ -101,6 +101,11 @@ internal sealed class AgentJobEngine<TState, TResult>
     /// </summary>
     private readonly IReadOnlyDictionary<string, JsonNode>? _requestFields;
 
+    /// <summary>
+    /// The reasoning effort every request this job makes carries; <see langword="null"/> leaves it to the provider.
+    /// </summary>
+    private readonly ReasoningEffort? _reasoningEffort;
+
     public AgentJobEngine(
         string name,
         IAgentModel model,
@@ -133,12 +138,14 @@ internal sealed class AgentJobEngine<TState, TResult>
         AgentContract? contract = null,
         TimeProvider? timeProvider = null,
         int? maxRepeatedToolRounds = null,
-        Func<TState, string, TState>? endedByTool = null)
+        Func<TState, string, TState>? endedByTool = null,
+        ReasoningEffort? reasoningEffort = null)
     {
         Name = name;
         _model = model;
         _temperature = temperature;
         _requestFields = requestFields;
+        _reasoningEffort = reasoningEffort;
         _promptBuilder = promptBuilder;
         _mapResult = mapResult;
         _endedByTool = endedByTool;
@@ -289,6 +296,7 @@ internal sealed class AgentJobEngine<TState, TResult>
             Metadata = BuildMetadata(),
             StoreCompletions = WorkflowTraceContext.Value?.StoreCompletions ?? false,
             Temperature = _temperature,
+            ReasoningEffort = _reasoningEffort,
 #pragma warning disable ANNKEEXP003 // a request's own fields are experimental
             RequestFields = _requestFields
 #pragma warning restore ANNKEEXP003
@@ -318,24 +326,13 @@ internal sealed class AgentJobEngine<TState, TResult>
     }
 
     /// <summary>
-    /// What a final call sends: <paramref name="messages"/> compacted by the context strategy, then
-    /// held to the configured limit. Run for each call, the repair round included, since each sends
-    /// a list that has grown since the last.
+    /// What a final call sends: <paramref name="messages"/> compacted and held to the configured
+    /// limit by <see cref="ContextLimitMode"/>, with no tools, since a final call offers none. Run
+    /// for each call, the repair round included, since each sends a list that has grown since the last.
     /// </summary>
-    private async Task<IReadOnlyList<AgentMessage>> FinalCallMessagesAsync(
-        List<AgentMessage> messages, CancellationToken ct)
-    {
-        IReadOnlyList<AgentMessage> outbound = messages;
-        if (_contextStrategy is not null)
-            outbound = (await CompactAsync(messages, ct).ConfigureAwait(false)).Messages;
-
-        // A job with no tools never enters the tool loop, where the limit is otherwise enforced.
-        // Measured on what is actually about to be sent.
-        if (_maxContextTokens.HasValue)
-            EnforceContextLimit(outbound, toolRound: null);
-
-        return outbound;
-    }
+    private Task<IReadOnlyList<AgentMessage>> FinalCallMessagesAsync(
+        List<AgentMessage> messages, CancellationToken ct) =>
+        NextRequestMessagesAsync(messages, toolRound: null, tools: null, ct);
 
     /// <summary>Sends one request, records the reply as the assistant turn, and returns its text.</summary>
     private async Task<string> GenerateFinalTextAsync(
@@ -384,18 +381,16 @@ internal sealed class AgentJobEngine<TState, TResult>
         await using var llmSpan = parentSpan?.StartSpan($"{Name}/tool-loop", SpanKind.LlmCall);
         var toolRound = 0;
 
-        IReadOnlyList<AgentMessage> initialMessages = messages;
-        if (_contextStrategy is not null)
-            initialMessages = (await CompactAsync(messages, ct).ConfigureAwait(false)).Messages;
-
+        // Held to the limit as every later call is, and named as the model call: no tool round has run.
         var request = new AgentRequest
         {
             SystemPrompt = _systemPrompt,
-            Messages = initialMessages,
+            Messages = await NextRequestMessagesAsync(messages, toolRound: null, _tools, ct).ConfigureAwait(false),
             Tools = _tools,
             Metadata = BuildMetadata(),
             StoreCompletions = WorkflowTraceContext.Value?.StoreCompletions ?? false,
             Temperature = _temperature,
+            ReasoningEffort = _reasoningEffort,
 #pragma warning disable ANNKEEXP003 // a request's own fields are experimental
             RequestFields = _requestFields
 #pragma warning restore ANNKEEXP003
@@ -520,7 +515,7 @@ internal sealed class AgentJobEngine<TState, TResult>
                 messages.Add(nudge);
             }
 
-            request = request with { Messages = await NextRequestMessagesAsync(messages, toolRound, ct).ConfigureAwait(false) };
+            request = request with { Messages = await NextRequestMessagesAsync(messages, toolRound, _tools, ct).ConfigureAwait(false) };
             result = await GenerateWithRetryAsync(request, snapshotBuilder, llmSpan, ct).ConfigureAwait(false);
         }
 
@@ -559,9 +554,6 @@ internal sealed class AgentJobEngine<TState, TResult>
         toolSpan?.SetAttribute("gen_ai.tool.call.id", call.Id);
         toolSpan?.SetAttribute("tool_round", toolRound);
 
-        ToolResult toolResult;
-        ToolDefinition? executor = null;
-
         if (_toolExecutors!.TryGetValue(call.FunctionName, out var registered))
         {
             toolSpan?.SetAttribute("tool.execution_mode", registered.ExecutionMode.ToString().ToLowerInvariant());
@@ -572,25 +564,22 @@ internal sealed class AgentJobEngine<TState, TResult>
 
         var started = _timeProvider.GetTimestamp();
 
-        if (!ToolDispatch.TryParseArguments(call.Arguments, call.FunctionName, out var args, out var parseError))
+        var (toolResult, executor, malformed) = await ToolDispatch.DispatchAsync(
+            call, _toolExecutors, _hallucinationObserver, _kitName, Name,
+            snapshotBuilder?.EpisodeId ?? string.Empty, _timeProvider, ct, _logger).ConfigureAwait(false);
+
+        if (malformed)
         {
             toolSpan?.SetAttribute("tool.malformed_arguments", true);
-            toolResult = parseError;
             snapshotBuilder?.RecordToolCall(hallucinated: false, faulted: true, call.FunctionName, call.Arguments);
         }
-        else if (registered is not null)
+        else if (executor is not null)
         {
-            executor = registered;
-            toolResult = await ToolDispatch.InvokeAsync(executor, args, ct, _logger).ConfigureAwait(false);
             snapshotBuilder?.RecordToolCall(
                 hallucinated: false, faulted: toolResult.IsError, call.FunctionName, call.Arguments);
         }
         else
         {
-            toolResult = await UnknownTools.ReportAsync(
-                _hallucinationObserver, call.FunctionName, _kitName, Name,
-                snapshotBuilder?.EpisodeId ?? string.Empty, _timeProvider, ct).ConfigureAwait(false);
-
             toolSpan?.SetAttribute("tool.hallucination", true);
             toolSpan?.SetAttribute("tool.hallucination.requested_name", call.FunctionName);
             snapshotBuilder?.RecordToolCall(hallucinated: true, faulted: false, call.FunctionName, call.Arguments);
@@ -722,7 +711,7 @@ internal sealed class AgentJobEngine<TState, TResult>
         messages.Add(nudge);
 
         // Held to the limit as a tool round is, but named as the model call: no tool round follows it.
-        request = request with { Messages = await NextRequestMessagesAsync(messages, toolRound: null, ct).ConfigureAwait(false) };
+        request = request with { Messages = await NextRequestMessagesAsync(messages, toolRound: null, _tools, ct).ConfigureAwait(false) };
         var result = await GenerateWithRetryAsync(request, snapshotBuilder, llmSpan, ct).ConfigureAwait(false);
 
         if (result.RequiresAction)
@@ -732,42 +721,44 @@ internal sealed class AgentJobEngine<TState, TResult>
     }
 
     /// <summary>
-    /// What the tool loop's next call sends: <paramref name="messages"/> compacted by the context strategy,
+    /// What each model call of the job sends: <paramref name="messages"/> compacted by the context strategy,
     /// held to the configured limit on the raw history (<see cref="ContextLimitMode.PreCompaction"/>) or on
-    /// what is sent (<see cref="ContextLimitMode.PostCompaction"/>).
+    /// what is sent (<see cref="ContextLimitMode.PostCompaction"/>), counting the <paramref name="tools"/>
+    /// the call offers.
     /// </summary>
     private async Task<IReadOnlyList<AgentMessage>> NextRequestMessagesAsync(
-        List<AgentMessage> messages, int? toolRound, CancellationToken ct)
+        List<AgentMessage> messages, int? toolRound, IReadOnlyList<AgentTool>? tools, CancellationToken ct)
     {
         // PreCompaction fails on the raw accumulated history without paying for the strategy,
         // which may itself issue a model call.
         if (_maxContextTokens.HasValue && _contextLimitMode == ContextLimitMode.PreCompaction)
-            EnforceContextLimit(messages, toolRound);
+            EnforceContextLimit(messages, toolRound, tools);
 
         IReadOnlyList<AgentMessage> requestMessages = messages;
         if (_contextStrategy is not null)
-            requestMessages = (await CompactAsync(messages, ct).ConfigureAwait(false)).Messages;
+            requestMessages = (await CompactAsync(messages, tools, ct).ConfigureAwait(false)).Messages;
 
         // PostCompaction (the default) measures what is actually about to be sent, so a
         // strategy that brings the payload back under the limit prevents the throw.
         if (_maxContextTokens.HasValue && _contextLimitMode == ContextLimitMode.PostCompaction)
-            EnforceContextLimit(requestMessages, toolRound);
+            EnforceContextLimit(requestMessages, toolRound, tools);
 
         return requestMessages;
     }
 
     /// <summary>
-    /// Estimates the token cost of <paramref name="measured"/> and throws once it exceeds the
+    /// Estimates the token cost of <paramref name="measured"/> with the <paramref name="tools"/> the call
+    /// offers, and throws once it exceeds the
     /// configured limit, warning at 80%. Which message list is passed in — the raw accumulated
     /// history or the post-compaction payload — is decided by <see cref="ContextLimitMode"/>.
     /// </summary>
-    private void EnforceContextLimit(IReadOnlyList<AgentMessage> measured, int? toolRound)
+    private void EnforceContextLimit(IReadOnlyList<AgentMessage> measured, int? toolRound, IReadOnlyList<AgentTool>? tools)
     {
         var preFlight = new AgentRequest
         {
             SystemPrompt = _systemPrompt,
             Messages = measured,
-            Tools = _tools,
+            Tools = tools,
             Metadata = BuildMetadata(),
             StoreCompletions = WorkflowTraceContext.Value?.StoreCompletions ?? false,
         };
@@ -833,9 +824,9 @@ internal sealed class AgentJobEngine<TState, TResult>
     /// because that decision needs to know what the work is for, and nothing here does yet.
     /// </remarks>
     private async Task<ContextProjection> CompactAsync(
-        IReadOnlyList<AgentMessage> messages, CancellationToken ct)
+        IReadOnlyList<AgentMessage> messages, IReadOnlyList<AgentTool>? tools, CancellationToken ct)
     {
-        var budget = BuildContextBudget(messages);
+        var budget = BuildContextBudget(messages, tools);
 
         var input = messages;
         ToolOutputPruningRecord? pruning = null;
@@ -858,7 +849,7 @@ internal sealed class AgentJobEngine<TState, TResult>
             // a window known the strategy may well be configured tighter, and skipping it on the
             // window's authority would quietly overrule the caller.
             var ceiling = budget.HasAllocation ? budget.Resolve(0) : 0;
-            var averted = ceiling > 0 && MeasureRequest(input) <= ceiling;
+            var averted = ceiling > 0 && MeasureRequest(input, tools) <= ceiling;
             if (averted)
                 projection = ContextProjection.Unchanged(input, ceiling);
 
@@ -925,13 +916,13 @@ internal sealed class AgentJobEngine<TState, TResult>
         }, ct);
     }
 
-    /// <summary>Estimates what one message list costs as an assembled request, tool schemas included.</summary>
-    private int MeasureRequest(IReadOnlyList<AgentMessage> messages) =>
+    /// <summary>Estimates what one message list costs as an assembled request, with the <paramref name="tools"/> it offers.</summary>
+    private int MeasureRequest(IReadOnlyList<AgentMessage> messages, IReadOnlyList<AgentTool>? tools) =>
         RequestTokenEstimator.Estimate(new AgentRequest
         {
             SystemPrompt = _systemPrompt,
             Messages = messages,
-            Tools = _tools,
+            Tools = tools,
             Metadata = BuildMetadata()
         });
 
@@ -940,14 +931,14 @@ internal sealed class AgentJobEngine<TState, TResult>
     /// answer — a routed model forwards its router's answer — so a strategy configured for one
     /// window is no longer applied blindly to whichever model the router happened to pick.
     /// </summary>
-    private ContextBudget BuildContextBudget(IReadOnlyList<AgentMessage> messages) =>
+    private ContextBudget BuildContextBudget(IReadOnlyList<AgentMessage> messages, IReadOnlyList<AgentTool>? tools) =>
         ContextBudgets.For(_model, new AgentRequest
         {
             SystemPrompt = _systemPrompt,
             Messages = messages,
-            Tools = _tools,
+            Tools = tools,
             Metadata = BuildMetadata()
-        }, _maxContextTokens, _toolSchemaTokens);
+        }, _maxContextTokens, tools is null ? 0 : _toolSchemaTokens);
 
     /// <summary>
     /// Default retry predicate: <see cref="TimeoutException"/>, and an HTTP 429 that waiting can clear

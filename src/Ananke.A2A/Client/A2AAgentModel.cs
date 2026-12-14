@@ -136,6 +136,10 @@ public sealed class A2AAgentModel : IStreamingAgentModel
         request.ThrowIfRequestFields("The A2A adapter");
 #pragma warning restore ANNKEEXP003
 
+        if (request.ReasoningEffort is { } effort)
+            throw new NotSupportedException(
+                $"The A2A adapter has no way to send a reasoning effort, and this request sets {nameof(AgentRequest.ReasoningEffort)} to '{effort}'.");
+
         // Build the current user turn, fusing the system prompt as a leading context block.
         var currentParts = new List<Part>();
 

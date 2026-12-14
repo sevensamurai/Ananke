@@ -28,6 +28,19 @@ public sealed record DocumentHeaderOptions
     /// </summary>
     public const string HeaderFieldsKey = "header_fields";
 
+    /// <summary>
+    /// The metadata key every chunk <see cref="DocumentProcessor"/> writes carries, with the value <c>true</c>: what it
+    /// deletes when the chunk's source is indexed again, leaving anything else stored under that source.
+    /// </summary>
+    public const string DocumentChunkKey = "document_chunk";
+
+    /// <summary>
+    /// The metadata key naming, as a JSON array, the metadata keys <see cref="DocumentProcessor"/> wrote on a chunk, so
+    /// indexing its source again replaces those and keeps the keys something else gave the chunk since
+    /// (<see cref="IListableKnowledgeStore.UpdateMetadataAsync"/>).
+    /// </summary>
+    public const string ProcessorKeysKey = "processor_keys";
+
     /// <summary>The link kind a document's <see cref="Updates"/> are written as.</summary>
     public const string UpdatesKind = "updates";
 

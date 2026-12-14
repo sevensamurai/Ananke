@@ -83,7 +83,7 @@ All entities share a single Qdrant collection (or Redis instance). Entity isolat
 
 ```bash
 cd src
-dotnet run --project demos/EntityMemoryDemo
+dotnet run --project src/demos/03-memory-and-knowledge/EntityMemoryDemo
 ```
 
 No LLM, no Docker, no external services. The demo uses `InMemoryEmbedder` for deterministic vectors.

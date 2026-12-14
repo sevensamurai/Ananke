@@ -9,7 +9,7 @@ No API keys required — all LLM responses are simulated.
 ## Quick Start
 
 ```bash
-cd demos/OrganicKernelDemo
+cd src/demos/04-organics-and-emergence/OrganicKernelDemo
 dotnet run                       # automatic mode
 dotnet run -- --supervised       # pause for human approval
 dotnet run -- --verbose          # show YAML snapshots & details

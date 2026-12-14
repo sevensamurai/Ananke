@@ -141,19 +141,21 @@ public sealed class MemgraphKnowledgeGraph(MemgraphSessionFactory factory, TimeP
             if (relation is null)
             {
                 cursor = await tx.RunAsync(
-                    "MATCH (n:Node {id: $id})-[r]-(m:Node) RETURN r, n, m",
+                    "MATCH (n:Node {id: $id})-[r]-(m:Node) RETURN r, startNode(r).id AS fromId, endNode(r).id AS toId",
                     new { id = nodeId }).ConfigureAwait(false);
             }
             else
             {
                 var label = ValidateRelationLabel(relation);
                 cursor = await tx.RunAsync(
-                    $"MATCH (n:Node {{id: $id}})-[r:{label}]-(m:Node) RETURN r, n, m",
+                    $"MATCH (n:Node {{id: $id}})-[r:{label}]-(m:Node) RETURN r, startNode(r).id AS fromId, endNode(r).id AS toId",
                     new { id = nodeId }).ConfigureAwait(false);
             }
 
             var records = await cursor.ToListAsync(ct).ConfigureAwait(false);
-            return records.Select(r => RecordToEdge(r["r"].As<IRelationship>())).ToList();
+            return records
+                .Select(r => RecordToEdge(r["r"].As<IRelationship>(), r["fromId"].As<string>(), r["toId"].As<string>()))
+                .ToList();
         }).ConfigureAwait(false);
     }
 
@@ -300,7 +302,7 @@ public sealed class MemgraphKnowledgeGraph(MemgraphSessionFactory factory, TimeP
         };
     }
 
-    private GraphEdge RecordToEdge(IRelationship r)
+    private GraphEdge RecordToEdge(IRelationship r, string fromId, string toId)
     {
         var reserved = new HashSet<string>(StringComparer.Ordinal)
             { "weight", "provenance", "observedAt" };
@@ -319,8 +321,8 @@ public sealed class MemgraphKnowledgeGraph(MemgraphSessionFactory factory, TimeP
 
         return new GraphEdge
         {
-            FromId = r.StartNodeElementId,
-            ToId = r.EndNodeElementId,
+            FromId = fromId,
+            ToId = toId,
             Relation = r.Type,
             Provenance = prov,
             Weight = r.Properties.TryGetValue("weight", out var wVal)

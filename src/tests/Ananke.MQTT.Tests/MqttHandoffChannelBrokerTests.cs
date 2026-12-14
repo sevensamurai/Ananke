@@ -85,6 +85,45 @@ public class MqttHandoffChannelBrokerTests
     }
 
     [Test]
+    public async Task IsConnected_ReconnectedButNotSubscribedAgain_IsFalseAndSendsAreRefusedUntilSubscribed()
+    {
+        await using var requester = new MqttHandoffChannel { ReconnectDelay = ShortDelay };
+        await using var responder = new MqttHandoffChannel { ReconnectDelay = ShortDelay };
+        (await requester.ConfigureAsync(Config())).ShouldBeTrue();
+        (await responder.ConfigureAsync(Config())).ShouldBeTrue();
+        await responder.SubscribeAsync<HandoffRequest, HandoffReply>("specialist",
+            (request, _) => Task.FromResult(new HandoffReply { Text = $"re:{request.Text}" }));
+        responder.IsConnected.ShouldBeTrue();
+        var subscriptionsBefore = _broker.SubscriptionsReceived;
+
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        try
+        {
+            _broker.SubscriptionsHeldUntil = release.Task;
+            await _broker.StopAsync();
+            await WaitUntilAsync(() => !responder.IsConnected);
+            await _broker.StartAsync();
+            await WaitUntilAsync(() => _broker.SubscriptionsReceived > subscriptionsBefore);
+
+            _broker.Connected.ShouldNotBeEmpty();
+            responder.IsConnected.ShouldBeFalse("connected, but the request subscription is not set up again yet");
+            await Should.ThrowAsync<InvalidOperationException>(() => SendAsync(responder, "early"));
+            await Should.ThrowAsync<InvalidOperationException>(
+                () => responder.CompleteAsync("specialist", "corr-early", new HandoffReply { Text = "early" }));
+        }
+        finally
+        {
+            release.SetResult();
+        }
+
+        await WaitUntilAsync(() => requester.ConnectCount == 2 && responder.ConnectCount == 2);
+        responder.IsConnected.ShouldBeTrue();
+        await responder.CompleteAsync("specialist", "corr-late", new HandoffReply { Text = "late" });
+        (await SendAsync(responder, "late")).Text.ShouldBe("re:late", "the responder's own request subscription answers it");
+        (await SendAsync(requester, "late")).Text.ShouldBe("re:late");
+    }
+
+    [Test]
     public async Task ConfigureAsync_ClientIdAndQualityOfService_SubscribesAndPublishesWithThem()
     {
         var requesterConfig = Config();

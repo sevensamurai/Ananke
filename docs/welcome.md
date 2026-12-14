@@ -16,7 +16,7 @@ Most AI frameworks start with the LLM and build infrastructure around it. Ananke
 - **Production-oriented infrastructure** — distributed locking, checkpointing, circuit breaking,
   and OpenTelemetry tracing built in; not added later
 
-> **Status:** Ananke is a release candidate (v0.8.x). The foundation is stable and the core surface area is locked. See the [Roadmap](about/roadmap.md) for what is complete, what is in progress, and what the path to 1.0 looks like.
+> **Status:** the current release is 0.9.4, on the way to 1.0. See the [Roadmap](about/roadmap.md) for what is complete, what can still change before 1.0, and what the path there looks like.
 
 ---
 
@@ -39,7 +39,7 @@ using Ananke.Orchestration.Workflows;
 
 // Swap for AnthropicAgentModel or GeminiAgentModel — the workflow is unchanged.
 var model = OpenAIChatAgentModel.Create(
-    Environment.GetEnvironmentVariable("OPENAI_API_KEY")!, "gpt-4.1-mini");
+    Environment.GetEnvironmentVariable("OPENAI_API_KEY")!, "gpt-5.6-terra");
 
 var researchJob = AgentJobFactory.Create<PipelineState>("research", model)
     .WithSystemPrompt("You are a research assistant. List three key facts concisely.")

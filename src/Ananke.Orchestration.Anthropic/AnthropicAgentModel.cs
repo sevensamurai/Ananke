@@ -13,14 +13,24 @@ public sealed class AnthropicAgentModel : IStreamingAgentModel
     private readonly AnthropicClient _client;
     private readonly string _model;
     private readonly int _maxTokens;
+    private readonly bool _promptCaching;
 
-    public AnthropicAgentModel(AnthropicClient client, string model = Models.Anthropic.Starred, int maxTokens = 16384)
+    /// <param name="client">The Anthropic client the calls go through.</param>
+    /// <param name="model">Model name (e.g. <c>"claude-sonnet-5-5"</c>).</param>
+    /// <param name="maxTokens">The output limit of a request that sets none.</param>
+    /// <param name="promptCaching">
+    /// Asks for Anthropic's automatic prompt caching on every request, so a prefix repeated within the cache's lifetime is
+    /// read from the cache at a lower rate than input; writing it costs more than input. Off by default.
+    /// </param>
+    public AnthropicAgentModel(
+        AnthropicClient client, string model = Models.Anthropic.Starred, int maxTokens = 16384, bool promptCaching = false)
     {
         ArgumentNullException.ThrowIfNull(client);
         ArgumentException.ThrowIfNullOrWhiteSpace(model);
         _client = client;
         _model = model;
         _maxTokens = maxTokens;
+        _promptCaching = promptCaching;
     }
 
     /// <summary>
@@ -66,20 +76,30 @@ public sealed class AnthropicAgentModel : IStreamingAgentModel
         // emitted incrementally.
         var streamBlocks = new SortedDictionary<long, StreamBlock>();
 
-        int streamInputTokens = 0, streamOutputTokens = 0;
+        long streamInputTokens = 0, streamOutputTokens = 0;
+        long? streamCacheReadTokens = null, streamCacheWriteTokens = null;
         string? stopReason = null;
 
         await foreach (var evt in _client.Messages.CreateStreaming(parameters, ct))
         {
-            // Start event carries input token count
-            if (evt.TryPickStart(out var msgStart) && msgStart.Message.Usage is not null)
-                streamInputTokens = (int)msgStart.Message.Usage.InputTokens;
+            // The start event carries the input counts, cache reads and writes among them.
+            if (evt.TryPickStart(out var msgStart) && msgStart.Message.Usage is { } startUsage)
+            {
+                streamInputTokens = startUsage.InputTokens;
+                streamCacheReadTokens = startUsage.CacheReadInputTokens;
+                streamCacheWriteTokens = startUsage.CacheCreationInputTokens;
+            }
 
-            // Delta event carries output token count
+            // The delta event carries the output count, and the input counts again where the service sends them.
             if (evt.TryPickDelta(out var msgDelta))
             {
-                if (msgDelta.Usage is not null)
-                    streamOutputTokens = (int)msgDelta.Usage.OutputTokens;
+                if (msgDelta.Usage is { } deltaUsage)
+                {
+                    streamOutputTokens = deltaUsage.OutputTokens;
+                    streamInputTokens = deltaUsage.InputTokens ?? streamInputTokens;
+                    streamCacheReadTokens = deltaUsage.CacheReadInputTokens ?? streamCacheReadTokens;
+                    streamCacheWriteTokens = deltaUsage.CacheCreationInputTokens ?? streamCacheWriteTokens;
+                }
 
                 stopReason = msgDelta.Delta.StopReason?.Raw() ?? stopReason;
             }
@@ -142,8 +162,8 @@ public sealed class AnthropicAgentModel : IStreamingAgentModel
                 Text = fullText.Length > 0 ? fullText.ToString() : null,
                 Parts = BuildStreamParts(streamBlocks),
                 ToolCalls = toolCalls,
-                Usage = (streamInputTokens > 0 || streamOutputTokens > 0)
-                    ? new TokenUsage { InputTokens = streamInputTokens, OutputTokens = streamOutputTokens }
+                Usage = (streamInputTokens > 0 || streamOutputTokens > 0 || streamCacheReadTokens > 0 || streamCacheWriteTokens > 0)
+                    ? MapUsage(streamInputTokens, streamOutputTokens, streamCacheReadTokens, streamCacheWriteTokens)
                     : null,
                 StopReason = MapStopReason(stopReason)
             }
@@ -281,15 +301,24 @@ public sealed class AnthropicAgentModel : IStreamingAgentModel
             Parts = PartsOrNull(responseParts),
             ToolCalls = toolCalls.Count > 0 ? toolCalls : null,
             StopReason = MapStopReason(message.StopReason?.Raw()),
-            Usage = message.Usage is not null
-                ? new TokenUsage
-                {
-                    InputTokens = (int)message.Usage.InputTokens,
-                    OutputTokens = (int)message.Usage.OutputTokens
-                }
+            Usage = message.Usage is { } usage
+                ? MapUsage(usage.InputTokens, usage.OutputTokens, usage.CacheReadInputTokens, usage.CacheCreationInputTokens)
                 : null
         };
     }
+
+    /// <summary>
+    /// Anthropic's usage as a <see cref="TokenUsage"/>. Anthropic's <c>input_tokens</c> leaves out the tokens read from
+    /// and written to the cache, so <see cref="TokenUsage.InputTokens"/> adds them back; a cache count of zero is
+    /// reported as none.
+    /// </summary>
+    private static TokenUsage MapUsage(long input, long output, long? cacheRead, long? cacheWrite) => new()
+    {
+        InputTokens = (int)(input + (cacheRead ?? 0) + (cacheWrite ?? 0)),
+        OutputTokens = (int)output,
+        CachedInputTokens = cacheRead > 0 ? (int)cacheRead : null,
+        CacheWriteTokens = cacheWrite > 0 ? (int)cacheWrite : null
+    };
 
     private MessageCreateParams BuildParameters(AgentRequest request)
     {
@@ -331,8 +360,8 @@ public sealed class AnthropicAgentModel : IStreamingAgentModel
         // Anthropic deprecated sampling parameters — temperature, top_p and top_k — on **Opus 4.7
         // and later**. The SDK's obsolete message describes a softer rule than the service applies:
         // rejection is by **presence, not value**, so sending temperature at all is a 400 on those
-        // models even when the value is 1.0. Opus 4.6 and below, and every Sonnet and Haiku, still
-        // accept [0, 1].
+        // models even when the value is 1.0. Sonnet 5 and later and Haiku 5.5 reject non-default values.
+        // Opus 4.6 and below, Sonnet 4.6 and Haiku 4.5 still accept [0, 1].
         //
         // Passed through anyway, deliberately. The caller asked for a temperature and Anthropic is
         // entitled to refuse it; swallowing it here would mean a request that quietly did something
@@ -344,8 +373,26 @@ public sealed class AnthropicAgentModel : IStreamingAgentModel
             parameters = parameters with { Temperature = temperature };
 #pragma warning restore CS0618
 
+        // Effort only, never a thinking setting: current Claude models think by default, and effort is
+        // what sets how much. A level the model does not accept is the service's 400 to give.
+        if (request.ReasoningEffort is { } effort)
+            parameters = parameters with { OutputConfig = new OutputConfig { Effort = ToEffort(effort) } };
+
+        // Automatic caching: the service puts the cache breakpoint on the last block it can cache and moves it as a
+        // conversation grows, at its default lifetime.
+        if (_promptCaching)
+            parameters = parameters with { CacheControl = new CacheControlEphemeral() };
+
         return parameters;
     }
+
+    private static Effort ToEffort(ReasoningEffort effort) => effort switch
+    {
+        ReasoningEffort.Low => Effort.Low,
+        ReasoningEffort.Medium => Effort.Medium,
+        ReasoningEffort.High => Effort.High,
+        _ => throw new ArgumentOutOfRangeException(nameof(effort), effort, "Not a reasoning effort.")
+    };
 
     private static List<MessageParam> MapMessages(AgentRequest request)
     {

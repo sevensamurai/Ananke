@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Ananke.Abstractions.Agents;
+using Ananke.Orchestration.Knowledge.Documents;
 
 
 namespace Ananke.Orchestration.Knowledge.Linking;
@@ -100,8 +101,9 @@ public sealed class DocumentLinkExtractor
     }
 
     /// <summary>
-    /// For each chunk belonging to <paramref name="sourceId"/>, finds related chunks
-    /// in other sources, classifies the relationship via LLM, and stores links in the graph.
+    /// For each chunk <see cref="DocumentProcessor"/> wrote for <paramref name="sourceId"/> (not anything else stored
+    /// under the source), finds related chunks in other sources, classifies the relationship via LLM, and stores links
+    /// in the graph.
     /// </summary>
     /// <param name="sourceId">
     /// The source identifier (matching the <c>source</c> metadata key) of the
@@ -112,13 +114,13 @@ public sealed class DocumentLinkExtractor
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sourceId);
 
-        // 1. Get all chunks for this source
+        // 1. Get the chunks DocumentProcessor wrote for this source
         var sourceChunks = await _store.SearchAsync(
             "",
             new SearchOptions
             {
                 TopK = 1000,
-                Filter = new KnowledgeFilter { ["source"] = sourceId }
+                Filter = DocumentProcessor.ChunksOf(sourceId)
             },
             ct).ConfigureAwait(false);
 

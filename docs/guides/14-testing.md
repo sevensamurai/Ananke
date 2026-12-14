@@ -296,11 +296,12 @@ and `bash scripts/ci.sh` leave them out and start no container. Run them with Do
 
 ```bash
 bash scripts/ci.sh --containers                                     # every check, then these tests
+CI_CONTAINERS=1 bash scripts/ci.sh                                  # the same, as card sets it at integration
 dotnet test src/Ananke.slnx -c Release --filter TestCategory=Containers   # only these tests
 ```
 
 Without Docker these tests are ignored. With Docker, a container that cannot start fails its
-tests, and `bash scripts/ci.sh --containers` fails, naming them, when any of these tests was skipped.
+tests, and `bash scripts/ci.sh --containers` (or `CI_CONTAINERS=1`) fails, naming them, when any of these tests was skipped.
 
 ---
 

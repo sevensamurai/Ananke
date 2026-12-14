@@ -266,6 +266,7 @@ The full documentation hub and progressive learning path are at **[docs/learning
 | [Tools & ToolKit Reference](docs/reference/tools-reference.md) | `ToolDefinition`, `ToolParameter`, `ToolKit` API, parameter examples for LLM accuracy |
 | [Workflow DSL Reference](docs/reference/workflow-dsl.md) | Text DSL syntax, scaffold binding, router/fork/join patterns, Mermaid export |
 | [Full Feature Index](docs/reference/features.md) | Every capability in one scannable table |
+| [Knowledge Benchmarks](docs/benchmarks.md) | The knowledge layer on MultiHop-RAG (beside Cognee), MuSiQue and BEIR SciFact: settings, figures, costs and limits, and how to run each again |
 | [Skill Catalog (Ananke.Skills)](src/Ananke.Skills/README.md) | External skill registry integration, `ISkillCatalog`, `OpenClawCatalog`, scoring |
 | [FAQ](docs/faq.md) | Frequently asked questions |
 | [Background & Philosophy](docs/about/background.md) | The story and design philosophy behind Ananke |

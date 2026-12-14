@@ -7,7 +7,7 @@ A runnable catalogue of **14 recognized agentic design patterns** implemented wi
 ## Quick Start
 
 ```bash
-cd demos/AgenticDesignPatternsDemo
+cd src/demos/02-workflow-patterns/AgenticDesignPatternsDemo
 dotnet run
 ```
 

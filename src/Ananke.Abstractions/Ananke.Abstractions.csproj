@@ -8,6 +8,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Ananke.Abstractions.Tests" />
+    <InternalsVisibleTo Include="Ananke.Graph.Memgraph.Tests" />
   </ItemGroup>
 
   <ItemGroup>

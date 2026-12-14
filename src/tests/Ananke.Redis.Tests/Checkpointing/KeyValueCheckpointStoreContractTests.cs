@@ -49,6 +49,23 @@ public abstract class KeyValueCheckpointStoreContractTests
         ExpiresAt = expiresAt,
     };
 
+    /// <summary>Saves a checkpoint for <paramref name="executionId"/> whose state is a JSON object.</summary>
+    private Task SaveObjectStateAsync(string executionId)
+    {
+        var saved = NewCheckpoint(executionId, _clock.GetUtcNow().AddMinutes(5));
+        return _store.SaveAsync(new Checkpoint<ChangedState>
+        {
+            ExecutionId = executionId,
+            WorkflowName = saved.WorkflowName,
+            CurrentJob = saved.CurrentJob,
+            State = new ChangedState(1),
+            Status = saved.Status,
+            History = [],
+            CreatedAt = saved.CreatedAt,
+            ExpiresAt = saved.ExpiresAt,
+        }).WaitAsync(Timeout);
+    }
+
     [Test]
     public async Task SaveAsync_ThenLoadAndExists_ReturnTheCheckpointWithItsExpiry()
     {
@@ -136,6 +153,36 @@ public abstract class KeyValueCheckpointStoreContractTests
     }
 
     [Test]
+    public async Task Load_StateNoLongerReadsAsTState_ReturnsNullWhileExistsStaysTrue()
+    {
+        var id = NewId();
+        await _store.SaveAsync(NewCheckpoint(id, _clock.GetUtcNow().AddMinutes(5))).WaitAsync(Timeout);
+
+        (await _store.LoadAsync<ChangedState>(id).WaitAsync(Timeout)).ShouldBeNull();
+        (await _store.ExistsAsync(id).WaitAsync(Timeout)).ShouldBeTrue();
+    }
+
+    [Test]
+    public async Task Load_InterfaceTState_ReturnsNullWhileExistsStaysTrue()
+    {
+        var id = NewId();
+        await SaveObjectStateAsync(id);
+
+        (await _store.LoadAsync<IInterfaceState>(id).WaitAsync(Timeout)).ShouldBeNull();
+        (await _store.ExistsAsync(id).WaitAsync(Timeout)).ShouldBeTrue();
+    }
+
+    [Test]
+    public async Task Load_TStateConstructorBindsToNoProperty_ReturnsNullWhileExistsStaysTrue()
+    {
+        var id = NewId();
+        await SaveObjectStateAsync(id);
+
+        (await _store.LoadAsync<UnboundConstructorState>(id).WaitAsync(Timeout)).ShouldBeNull();
+        (await _store.ExistsAsync(id).WaitAsync(Timeout)).ShouldBeTrue();
+    }
+
+    [Test]
     public async Task Operations_TokenAlreadyCancelled_ThrowOperationCanceledAndChangeNothing()
     {
         var id = NewId();
@@ -157,5 +204,22 @@ public abstract class KeyValueCheckpointStoreContractTests
             _store.CleanupExpiredAsync(cts.Token).WaitAsync(Timeout));
 
         (await HasExpiryAsync(KeyOf(id))).ShouldBeTrue();
+    }
+
+    /// <summary>A state whose shape no longer matches the string the tests save; an object state of its own.</summary>
+    private sealed record ChangedState(int Count);
+
+    /// <summary>
+    /// An interface state, which <see cref="System.Text.Json.JsonSerializer"/> cannot create from a JSON object.
+    /// </summary>
+    private interface IInterfaceState;
+
+    /// <summary>
+    /// A state whose constructor parameter binds to no property: <see cref="System.Text.Json.JsonSerializer"/> writes
+    /// it but cannot read it.
+    /// </summary>
+    private sealed class UnboundConstructorState(int count)
+    {
+        public int Total { get; } = count;
     }
 }

@@ -30,6 +30,10 @@ public class StateMachineOptions
     /// Clock that stamps a transition whose payload carries no event time. Default is
     /// <see cref="TimeProvider.System"/>.
     /// </summary>
+    /// <remarks>
+    /// It only stamps transitions. The delays between lock retries under contention
+    /// (<see cref="LockRetryDelayMs"/>) use real time, also when this clock is a fake one.
+    /// </remarks>
     public TimeProvider Clock { get; set; } = TimeProvider.System;
 
     /// <summary>

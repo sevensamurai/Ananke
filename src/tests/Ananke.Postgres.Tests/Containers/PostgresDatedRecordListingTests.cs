@@ -58,4 +58,14 @@ public class PostgresDatedRecordListingTests
     public Task ListAsync_OffsetsAndDatesOutOfRange_AreNoDate() =>
         DatedRecordListingCases.ListAsync_OffsetsAndDatesOutOfRange_AreNoDate(new PostgresKnowledgeStore(
             PostgresDatabase.Require(), new HashedEmbedder(8), new PostgresKnowledgeOptions { Table = PostgresDatabase.NewTable("out_of_range") }));
+
+    [Test]
+    public Task ListAsync_ValuesQdrantReadsAsDates_AreNoDate() =>
+        DatedRecordListingCases.ListAsync_ValuesQdrantReadsAsDates_AreNoDate(new PostgresKnowledgeStore(
+            PostgresDatabase.Require(), new HashedEmbedder(8), new PostgresKnowledgeOptions { Table = PostgresDatabase.NewTable("qdrant_dates") }));
+
+    [Test]
+    public Task ListAsync_ValuesQdrantReadsAsDatesAmongDatedOnes_KeepsTheLimit() =>
+        DatedRecordListingCases.ListAsync_ValuesQdrantReadsAsDatesAmongDatedOnes_KeepsTheLimit(new PostgresKnowledgeStore(
+            PostgresDatabase.Require(), new HashedEmbedder(8), new PostgresKnowledgeOptions { Table = PostgresDatabase.NewTable("mixed_dates") }));
 }

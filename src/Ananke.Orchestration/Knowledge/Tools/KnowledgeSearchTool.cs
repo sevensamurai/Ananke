@@ -65,11 +65,16 @@ public static class KnowledgeSearchTool
     private const string SupersededByKey = Documents.DocumentHeaderOptions.SupersededByKey;
 #pragma warning restore ANNKEEXP004
 
-    /// <summary>The day of an ISO 8601 date and time, as <c>yyyy-MM-dd</c>; the text as it is when it doesn't parse.</summary>
+    /// <summary>
+    /// The day of a date as <see cref="KnowledgeDateOrder.ReadDate"/> reads one, as <c>yyyy-MM-dd</c>; the text as it is
+    /// when it isn't one.
+    /// </summary>
+#pragma warning disable ANNKEEXP004 // reads dates as the experimental listing does
     private static string Day(string date) =>
-        DateTimeOffset.TryParse(date, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var at)
+        KnowledgeDateOrder.ReadDate(date) is { } at
             ? at.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
             : date;
+#pragma warning restore ANNKEEXP004
 
     /// <summary>
     /// The results as text for a model: each one's score, source, page, its document's date (<c>effective_at</c>) and

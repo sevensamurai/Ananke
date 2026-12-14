@@ -88,6 +88,38 @@ public class SupersededByNewerTests
     }
 
     [Test]
+    public async Task DeleteAsync_NarrowedPastTheChunksNamingWhatSupersedesIt_DropsTheMarkWhenIndexedAgain()
+    {
+        // DocumentProcessor deletes only its own chunks: a note stored under the source keeps its entry.
+        await _store.UpsertAsync(
+        [
+            Chunk("adr-7", "Use Postgres", new Dictionary<string, string> { ["superseded_by"] = "adr-9", [DocumentHeaderOptions.DocumentChunkKey] = "true" }),
+            new KnowledgeDocument { Id = "adr-7:note", Text = "a note", Metadata = new Dictionary<string, string> { ["source"] = "adr-7" } },
+        ]);
+
+        await _store.DeleteAsync(new KnowledgeFilter { ["source"] = "adr-7", [DocumentHeaderOptions.DocumentChunkKey] = "true" });
+        await IndexAsync("adr-7", "Use Postgres, still");
+
+        (await _catalog.GetAsync("adr-7"))!.SupersededBy.ShouldBeNull();
+    }
+
+    [Test]
+    public async Task DeleteAsync_NarrowedWhileANewerDocumentReplacesIt_KeepsTheMark()
+    {
+        await _store.UpsertAsync(
+        [
+            Chunk("rfc2616", "HTTP/1.1", new Dictionary<string, string> { [DocumentHeaderOptions.DocumentChunkKey] = "true" }),
+            new KnowledgeDocument { Id = "rfc2616:note", Text = "a note", Metadata = new Dictionary<string, string> { ["source"] = "rfc2616" } },
+        ]);
+        await IndexAsync("rfc9110", "HTTP semantics", Replacing("rfc2616"));
+
+        await _store.DeleteAsync(new KnowledgeFilter { ["source"] = "rfc2616", [DocumentHeaderOptions.DocumentChunkKey] = "true" });
+        await IndexAsync("rfc2616", "HTTP/1.1, edited");
+
+        (await _catalog.GetAsync("rfc2616"))!.SupersededBy.ShouldBe("rfc9110");
+    }
+
+    [Test]
     public async Task DeleteAsync_TheNewerDocumentGone_DropsItsMarkWhenTheOlderIsIndexedAgain()
     {
         await IndexAsync("rfc2616", "HTTP/1.1");
@@ -271,6 +303,126 @@ public class SupersededByNewerTests
         (await _catalog.GetAsync("pep-3124"))!.SupersededBy.ShouldBe("pep-0443");
         (await _catalog.GetAsync("pep-3124"))!.ChunkCount.ShouldBe(1);
     }
+
+    [Test]
+    public async Task ProcessAsync_SameTextWithANewDateSupersededByAndReplaces_UpdatesTheEntryAndMarksTheReplaced()
+    {
+        var processor = new DocumentProcessor(new HttpClient(), [new Plain()], new SlidingWindowChunker(), _store)
+        {
+            Headers = new DocumentHeaderOptions
+            {
+                Read = _ => new Dictionary<string, string>(),
+                DateField = "Date",
+                SupersededBy = f => f.TryGetValue("Superseded-by", out var by) ? [by] : null,
+                Replaces = f => f.TryGetValue("Replaces", out var r) ? [r] : null,
+            },
+        };
+        await processor.ProcessAsync(new MemoryStream(Encoding.UTF8.GetBytes("Overloading")), ".txt", "pep-3124");
+        await processor.ProcessAsync(new MemoryStream(Encoding.UTF8.GetBytes("Single dispatch")), ".txt", "pep-0443",
+            tags: new Dictionary<string, string> { ["Date"] = "2007-04-28" });
+        var first = (await _catalog.GetAsync("pep-0443"))!;
+
+        await processor.ProcessAsync(new MemoryStream(Encoding.UTF8.GetBytes("Single dispatch")), ".txt", "pep-0443",
+            tags: new Dictionary<string, string> { ["Date"] = "2013-05-22", ["Superseded-by"] = "pep-9999", ["Replaces"] = "pep-3124" });
+
+        var entry = (await _catalog.GetAsync("pep-0443"))!;
+        entry.IndexedAt.ShouldBe(first.IndexedAt);
+        entry.EffectiveAt.ShouldBe(new DateTimeOffset(2013, 5, 22, 0, 0, 0, TimeSpan.Zero));
+        entry.SupersededBy.ShouldBe("pep-9999");
+        entry.Replaces.ShouldBe(["pep-3124"]);
+        entry.Summary.ShouldBe(first.Summary);
+        entry.ChunkCount.ShouldBe(1);
+        (await _catalog.GetAsync("pep-3124"))!.SupersededBy.ShouldBe("pep-0443");
+
+        await processor.ProcessAsync(new MemoryStream(Encoding.UTF8.GetBytes("Single dispatch")), ".txt", "pep-0443",
+            tags: new Dictionary<string, string> { ["Date"] = "2013-05-22" });
+
+        (await _catalog.GetAsync("pep-0443"))!.Replaces.ShouldBeEmpty();
+        (await _catalog.GetAsync("pep-3124"))!.SupersededBy.ShouldBeNull();
+    }
+
+    [Test]
+    public async Task UpdateMetadataAsync_AChunkUpdatedSinceItWasListed_LeavesTheEntryAsStored()
+    {
+        Dictionary<string, string> Dated(string date) => new()
+        {
+            ["source"] = "pep-0443",
+            [DocumentHeaderOptions.DocumentChunkKey] = "true",
+            [DocumentHeaderOptions.EffectiveAtKey] = date,
+        };
+        await _store.UpsertAsync([new KnowledgeDocument { Id = "pep-0443:chunk:a", Text = "Single dispatch", Metadata = Dated("2007-04-28") }]);
+        var listed = (await _store.ListAsync(new KnowledgeFilter { ["source"] = "pep-0443" })).Single();
+        await _store.UpdateMetadataAsync(listed, Dated("2013-05-22"));
+
+        await _store.UpdateMetadataAsync(listed, Dated("2020-01-01"));
+
+        (await _catalog.GetAsync("pep-0443"))!.EffectiveAt.ShouldBe(new DateTimeOffset(2013, 5, 22, 0, 0, 0, TimeSpan.Zero));
+    }
+
+    [TestCase("Single dispatch", TestName = "ProcessAsync_HeaderDropsSupersededByWithTheSameText_ClearsTheMark")]
+    [TestCase("Single dispatch, edited", TestName = "ProcessAsync_HeaderDropsSupersededByWithNewText_ClearsTheMark")]
+    public async Task ProcessAsync_HeaderDropsSupersededBy_ClearsTheMark(string text)
+    {
+        var processor = SupersedingProcessor();
+        await processor.ProcessAsync(new MemoryStream(Encoding.UTF8.GetBytes("Single dispatch")), ".txt", "pep-0443",
+            tags: new Dictionary<string, string> { ["Superseded-by"] = "pep-9999" });
+        (await _catalog.GetAsync("pep-0443"))!.SupersededBy.ShouldBe("pep-9999");
+
+        await processor.ProcessAsync(new MemoryStream(Encoding.UTF8.GetBytes(text)), ".txt", "pep-0443");
+
+        (await _catalog.GetAsync("pep-0443"))!.SupersededBy.ShouldBeNull();
+    }
+
+    [TestCase("Single dispatch", TestName = "ProcessAsync_HeaderDropsSupersededByWithTheSameText_NamesTheDocumentThatReplacesIt")]
+    [TestCase("Single dispatch, edited", TestName = "ProcessAsync_HeaderDropsSupersededByWithNewText_NamesTheDocumentThatReplacesIt")]
+    public async Task ProcessAsync_HeaderDropsSupersededBy_NamesTheDocumentThatReplacesIt(string text)
+    {
+        var processor = SupersedingProcessor();
+        await processor.ProcessAsync(new MemoryStream(Encoding.UTF8.GetBytes("Single dispatch")), ".txt", "pep-0443",
+            tags: new Dictionary<string, string> { ["Superseded-by"] = "pep-9999" });
+        await processor.ProcessAsync(new MemoryStream(Encoding.UTF8.GetBytes("Dispatch, again")), ".txt", "pep-3124",
+            tags: new Dictionary<string, string> { ["Replaces"] = "pep-0443" });
+        (await _catalog.GetAsync("pep-0443"))!.SupersededBy.ShouldBe("pep-9999");
+
+        await processor.ProcessAsync(new MemoryStream(Encoding.UTF8.GetBytes(text)), ".txt", "pep-0443");
+
+        (await _catalog.GetAsync("pep-0443"))!.SupersededBy.ShouldBe("pep-3124");
+    }
+
+    [Test]
+    public async Task UpsertAsync_TheSameChunkWithoutItsSupersededBy_ClearsTheMark()
+    {
+        await IndexAsync("old", "old text", new Dictionary<string, string> { ["superseded_by"] = "newest" });
+
+        await IndexAsync("old", "old text, edited");
+
+        (await _catalog.GetAsync("old"))!.SupersededBy.ShouldBeNull();
+    }
+
+    [Test]
+    public async Task UpsertAsync_AnotherChunkStillNamingWhatSupersedesIt_KeepsTheMark()
+    {
+        await _store.UpsertAsync(
+        [
+            Chunk("adr-7", "Context"),
+            Chunk("adr-7", "Use Postgres", new Dictionary<string, string> { ["superseded_by"] = "adr-9" }, index: 1),
+        ]);
+
+        await _store.UpsertAsync([Chunk("adr-7", "Context, edited")]);
+
+        (await _catalog.GetAsync("adr-7"))!.SupersededBy.ShouldBe("adr-9");
+    }
+
+    private DocumentProcessor SupersedingProcessor() =>
+        new(new HttpClient(), [new Plain()], new SlidingWindowChunker(), _store)
+        {
+            Headers = new DocumentHeaderOptions
+            {
+                Read = _ => new Dictionary<string, string>(),
+                SupersededBy = f => f.TryGetValue("Superseded-by", out var by) ? [by] : null,
+                Replaces = f => f.TryGetValue("Replaces", out var r) ? [r] : null,
+            },
+        };
 
     [Test]
     public async Task UpsertAsync_ADocumentsOwnHeader_StillWins()

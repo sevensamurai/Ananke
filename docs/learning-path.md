@@ -43,6 +43,7 @@ Practical patterns for production applications.
 
 - **[05 — Streaming Chat](guides/05-streaming-chat.md)** — Server-sent events, real-time token streaming, async chat.
 - **[06 — Long-Term Memory](guides/06-memory.md)** — Vector embeddings, document ingestion, RAG retrieval, and semantic search.
+  How well that retrieval does, as measured on three public benchmarks and with what it leaves out: [Knowledge Benchmarks](benchmarks.md) — at finding documents it is level with the published baselines or just below them; at answering from several articles, at least as good as Cognee, not shown better; on chains one search cannot follow, weak.
 - **[07 — Human-in-the-Loop](guides/07-human-in-the-loop.md)** — Pause, checkpoint, and resume workflows with human approval.
 
 ---

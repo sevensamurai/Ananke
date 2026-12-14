@@ -50,9 +50,11 @@ and runs one reconnect loop until the channel is disposed (or, for reader and wr
 disconnect only signals the loop, which makes one attempt per `MqttReconnectDelay` (1 s, doubling,
 capped at 30 s, less up to a quarter at random). After every connect the owner subscribes again:
 the reader its topic, the handoff channel every request subscription and pending reply topic, at
-`ChannelConfig.QualityOfService` (default exactly once), which publishes use too. The reader's
-`IsConnected` means connected and subscribed: after a reconnect it stays false until the topic is
-subscribed again. The writer's and the handoff channel's are the client's own state.
+`ChannelConfig.QualityOfService` (default exactly once), which publishes use too. The reader's and
+the handoff channel's `IsConnected` mean connected and subscribed: after a reconnect they stay false
+until their topics are subscribed again, and the handoff channel refuses `SendAsync`, `CompleteAsync`
+and `SubscribeAsync` until then; a request the broker delivers meanwhile is still answered, since a
+reply needs the client connected only. The writer's is the client's own state.
 
 `ChannelConfig` also sets `UseTls` (the broker's certificate is validated against the machine's
 trusted roots), `CleanSession` (default true; false needs a `ClientId`) and `ClientId`. A kept

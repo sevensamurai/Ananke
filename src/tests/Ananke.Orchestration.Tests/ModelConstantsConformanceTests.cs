@@ -9,8 +9,9 @@ namespace Ananke.Orchestration.Tests;
 /// Drift-killer conformance test between the three consumers of a model identifier:
 /// the shared <see cref="Models"/> constants, the design-time <see cref="ModelCatalog"/>
 /// (manifest validation), and the runtime <c>Ananke.Orchestration.Agents.Routing.ModelCatalog</c>
-/// (capability routing). If a new constant is added to <see cref="Models"/> without registering
-/// it in the Design catalog, this test fails immediately instead of silently drifting.
+/// (capability routing). The Design catalog reads its known models from the <see cref="Models"/>
+/// constants; if a new constant has no Orchestration template, this test fails immediately instead
+/// of silently drifting.
 /// </summary>
 [TestFixture]
 public class ModelConstantsConformanceTests
@@ -61,16 +62,16 @@ public class ModelConstantsConformanceTests
 
         result.IsValid.ShouldBeTrue(
             $"'{modelId}' ({provider}) should validate as known (or, if retired, as invalid with a " +
-            "replacement) — register it in ModelCatalog.KnownModels / Lifecycle.");
+            "replacement) — check ModelCatalog.KnownModels reads its provider's Models class.");
 
         // Known Current/Legacy models produce no message; known Deprecated models produce a
         // "…deprecated; use X instead" message. Either is fine — what must never happen is the
         // "not in the known catalog" passthrough message, which would mean the constant was
-        // never registered in KnownModels at all.
+        // not read into KnownModels at all.
         if (result.Message is not null)
             result.Message!.ShouldContain("deprecated", customMessage:
                 $"'{modelId}' ({provider}) fell through as an unregistered passthrough instead of " +
-                "resolving as a known model — register it in ModelCatalog.KnownModels.");
+                "resolving as a known model — check ModelCatalog.KnownModels reads its provider's Models class.");
     }
 
     [TestCaseSource(nameof(AllModelConstants))]
@@ -91,8 +92,8 @@ public class ModelConstantsConformanceTests
     }
 
     /// <summary>
-    /// Q25: <c>ModelCatalog.Families</c> and <c>ModelCatalog.KnownModels</c> are two hand-maintained
-    /// tables with nothing syncing them, and <c>Families</c> had no test at all.
+    /// <c>ModelCatalog.Families</c> and <c>ModelCatalog.KnownModels</c> are two tables with nothing
+    /// syncing their providers, and <c>Families</c> had no test at all.
     /// </summary>
     /// <remarks>
     /// <para>

@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+using System.Reflection;
 using Ananke.Abstractions.Agents;
 
 namespace Ananke.Design;
@@ -37,7 +39,7 @@ public static class ModelCatalog
         public IReadOnlyList<string> Suggestions { get; init; } = [];
     }
 
-    // This catalog must keep resolving deprecated model constants for Families/KnownModels
+    // This catalog must keep resolving deprecated model constants for Families
     // membership — ANNKE001 is expected and intentional here, not a call site to fix.
     // ANNKE002 likewise: several family-name keys ("gpt-4.1", "o3", "gpt-5") string-equal a
     // deprecated model id but are family labels, not model references.
@@ -64,8 +66,8 @@ public static class ModelCatalog
         {
             ["opus"] = [Models.Anthropic.Opus48, Models.Anthropic.Opus5, Models.Anthropic.Opus55],
             ["sonnet"] = [Models.Anthropic.Sonnet46, Models.Anthropic.Sonnet5, Models.Anthropic.Sonnet55],
-            ["haiku"] = [Models.Anthropic.Haiku45],
-            ["fable"] = [Models.Anthropic.Fable5, Models.Anthropic.Fable51],
+            ["haiku"] = [Models.Anthropic.Haiku45, Models.Anthropic.Haiku55],
+            ["fable"] = [Models.Anthropic.Fable5, Models.Anthropic.Fable51, Models.Anthropic.Fable52],
         },
         ["google"] = new(StringComparer.OrdinalIgnoreCase)
         {
@@ -75,39 +77,22 @@ public static class ModelCatalog
         },
     };
 
-    // Provider → set of all known valid model strings
+    // Provider → every string constant of its Models class (Starred is an alias, counted once)
     private static readonly Dictionary<string, HashSet<string>> KnownModels = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["openai"] = new(StringComparer.OrdinalIgnoreCase)
-        {
-            Models.OpenAI.Gpt41, Models.OpenAI.Gpt41Mini,
-            Models.OpenAI.Gpt4o, Models.OpenAI.Gpt4oMini,
-            Models.OpenAI.O3,
-            Models.OpenAI.Gpt5, Models.OpenAI.Gpt5Mini, Models.OpenAI.Gpt5Nano,
-            Models.OpenAI.Gpt52, Models.OpenAI.Gpt54, Models.OpenAI.Gpt54Mini,
-            Models.OpenAI.Gpt54Nano, Models.OpenAI.Gpt55,
-            Models.OpenAI.Gpt56Sol, Models.OpenAI.Gpt56Terra, Models.OpenAI.Gpt56Luna,
-            Models.OpenAI.Gpt6Sol, Models.OpenAI.Gpt6Luna, Models.OpenAI.Gpt6Astra,
-            Models.OpenAI.Gpt61Sol, Models.OpenAI.Gpt61Terra, Models.OpenAI.Gpt62Sol, Models.OpenAI.Gpt62Astra,
-        },
-        ["anthropic"] = new(StringComparer.OrdinalIgnoreCase)
-        {
-            Models.Anthropic.Opus48, Models.Anthropic.Sonnet46, Models.Anthropic.Haiku45,
-            Models.Anthropic.Sonnet5, Models.Anthropic.Opus5, Models.Anthropic.Fable5,
-            Models.Anthropic.Sonnet55, Models.Anthropic.Opus55, Models.Anthropic.Fable51,
-        },
-        ["google"] = new(StringComparer.OrdinalIgnoreCase)
-        {
-            Models.Google.Gemini31Pro, Models.Google.Gemini31FlashImage,
-            Models.Google.Gemini31FlashLite, Models.Google.Gemini35Flash, Models.Google.Gemini35FlashLite,
-            Models.Google.Gemini36Flash, Models.Google.Gemini37Flash, Models.Google.Gemini38Flash,
-            Models.Google.Gemini4Carbon, Models.Google.Gemini4Argon, Models.Google.Gemini4Hydrogen,
-            Models.Google.Gemma4, Models.Google.Lyria3,
-            Models.Google.Gemini25Pro, Models.Google.Gemini25Flash,
-        },
+        ["openai"] = ConstantsOf(typeof(Models.OpenAI)),
+        ["anthropic"] = ConstantsOf(typeof(Models.Anthropic)),
+        ["google"] = ConstantsOf(typeof(Models.Google)),
     };
 
 #pragma warning restore ANNKE001, ANNKE002
+
+    private static HashSet<string> ConstantsOf(
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicFields)] Type provider) =>
+        new(provider.GetFields(BindingFlags.Public | BindingFlags.Static)
+                .Where(f => f.IsLiteral && f.FieldType == typeof(string))
+                .Select(f => (string)f.GetRawConstantValue()!),
+            StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// Validates a model identifier for a given provider.

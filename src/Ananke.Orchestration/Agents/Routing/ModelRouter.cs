@@ -105,19 +105,12 @@ public sealed class RoutedAgentModel : IStreamingAgentModel, IModelContextResolv
         await ObserveContextIfAvailableAsync(request, ct).ConfigureAwait(false);
 
         var response = await model.GenerateAsync(request, ct).ConfigureAwait(false);
+        await ReportCostIfAvailableAsync(request, response, ct).ConfigureAwait(false);
         if (response.Text is not null)
             yield return new AgentStreamChunk { TextDelta = response.Text };
         yield return new AgentStreamChunk { CompletedResponse = response };
     }
 
-    /// <summary>
-    /// Reports what this call is about to send, measured against the selected model's real window.
-    /// </summary>
-    /// <remarks>
-    /// The observer check comes first so a run without one never pays for either the estimate or
-    /// the extra profile selection — the same shape as <see cref="ReportCostIfAvailableAsync"/>.
-    /// Reported <em>before</em> the call: whether the prompt fitted is not answerable afterwards.
-    /// </remarks>
     /// <inheritdoc />
     /// <remarks>
     /// Forwarded from the wrapped router so a caller holding only the <see cref="IAgentModel"/> —
@@ -127,6 +120,14 @@ public sealed class RoutedAgentModel : IStreamingAgentModel, IModelContextResolv
     public ModelContextWindow ResolveContextWindow(AgentRequest request) =>
         _contextResolver?.ResolveContextWindow(request) ?? ModelContextWindow.Unknown;
 
+    /// <summary>
+    /// Reports what this call is about to send, measured against the selected model's real window.
+    /// </summary>
+    /// <remarks>
+    /// The observer check comes first so a run without one never pays for either the estimate or
+    /// the extra profile selection — the same shape as <see cref="ReportCostIfAvailableAsync"/>.
+    /// Reported <em>before</em> the call: whether the prompt fitted is not answerable afterwards.
+    /// </remarks>
     private ValueTask ObserveContextIfAvailableAsync(AgentRequest request, CancellationToken ct)
     {
         if (ContextObserving.Current is null)

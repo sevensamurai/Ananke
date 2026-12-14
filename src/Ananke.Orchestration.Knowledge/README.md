@@ -112,9 +112,10 @@ that `HyperlinkOptions.Resolve` maps to a source id is written into the metadata
 relative link against the document's own source id and leaves out external URLs and links within the document. The
 links go with the document's chunks when it is indexed again, like the rest of their metadata. Off unless set.
 
-How they are read: `LinkedDocumentReader.ListAsync(source)` lists the chunks of that source through
-`IListableKnowledgeStore`, takes the distinct `entity:document:` keys, and returns each target newest first, with its
-date and what supersedes it from the catalog when one is given, else from the target's own chunks. No model call.
+How they are read: `LinkedDocumentReader.ListAsync(source)` lists the chunks `DocumentProcessor` wrote for that source
+(those carrying `document_chunk: true`) through `IListableKnowledgeStore`, takes the distinct `entity:document:` keys,
+and returns each target newest first, with its date and what supersedes it from the catalog when one is given, else
+from the target's own chunks. No model call.
 `KnowledgeCatalogTools.CreateLinks(reader)` (in `Ananke.Orchestration`) exposes it as the `list_linked_documents` tool.
 
 ### Cross-document linking

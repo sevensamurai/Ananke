@@ -80,13 +80,13 @@ validate → enrich → format
 cd src
 
 # Both server and client in one process (default)
-dotnet run --project demos/AgentToAgentProtocolDemo
+dotnet run --project src/demos/06-interop-and-channels/AgentToAgentProtocolDemo
 
 # Server only — listens on http://localhost:5120
-dotnet run --project demos/AgentToAgentProtocolDemo -- --server
+dotnet run --project src/demos/06-interop-and-channels/AgentToAgentProtocolDemo -- --server
 
 # C# client only — connects to http://localhost:5120
-dotnet run --project demos/AgentToAgentProtocolDemo -- --client
+dotnet run --project src/demos/06-interop-and-channels/AgentToAgentProtocolDemo -- --client
 ```
 
 ---
@@ -97,10 +97,10 @@ Demonstrates calling the server from Python with zero framework dependencies:
 
 ```bash
 # 1. Start the server
-dotnet run --project demos/AgentToAgentProtocolDemo -- --server
+dotnet run --project src/demos/06-interop-and-channels/AgentToAgentProtocolDemo -- --server
 
 # 2. In another terminal, run the Python client (Python 3.9+)
-cd demos/AgentToAgentProtocolDemo
+cd src/demos/06-interop-and-channels/AgentToAgentProtocolDemo
 python python_client/a2a_client.py
 
 # Optional: override the base URL

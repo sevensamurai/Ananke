@@ -81,7 +81,9 @@ public sealed class InMemoryDistributedLock(TimeProvider? clock = null) : IDistr
         if (expiry is { } ttl)
             ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(ttl, TimeSpan.Zero, nameof(expiry));
         var now = _clock.GetUtcNow();
-        var entry = new Entry(value, now + expiry);
+        // Redis takes an expiry that ends past DateTimeOffset.MaxValue (TimeSpan.MaxValue as no expiry), so such a
+        // value is kept until DateTimeOffset.MaxValue.
+        var entry = new Entry(value, expiry is { } e && e >= DateTimeOffset.MaxValue - now ? DateTimeOffset.MaxValue : now + expiry);
         _store[key] = entry;
         if (entry.ExpiresAt is null && now.UtcTicks < Volatile.Read(ref _nextExpiry))
             return Task.CompletedTask;

@@ -62,11 +62,11 @@ var tools = new ToolKit("my-tools")
 
 | Interface | Package | Type |
 |-----------|---------|------|
-| `IStreamingAgentModel` | `Ananke.Orchestration` | Base interface |
-| `OpenAIStreamingModel` | `Ananke.Orchestration.OpenAI` | OpenAI / Azure |
-| `AnthropicStreamingModel` | `Ananke.Orchestration.Anthropic` | Claude |
-| `GoogleStreamingModel` | `Ananke.Orchestration.Google` | Gemini |
-| `SimulatedModel` | `Ananke.Orchestration` | Testing (no API keys) |
+| `IStreamingAgentModel` | `Ananke.Abstractions` | Base interface |
+| `OpenAIChatAgentModel` | `Ananke.Orchestration.OpenAI` | OpenAI / Azure |
+| `AnthropicAgentModel` | `Ananke.Orchestration.Anthropic` | Claude |
+| `GeminiAgentModel` | `Ananke.Orchestration.Google` | Gemini |
+| `SimulatedAgentModel` | `Ananke.Orchestration` | Testing (no API keys) |
 
 ### Design DSL
 
@@ -89,7 +89,7 @@ YAML manifest (`.ananke.yml`):
 ```yaml
 name: my-pipeline
 models:
-  default: { provider: openai, model: gpt-4o }
+  default: { provider: openai, model: gpt-5.6-sol }
 jobs:
   plan: agent
   fetch_a: code
@@ -223,6 +223,7 @@ In-memory impl: `InMemoryKnowledgeStore`
 Qdrant impl: `QdrantKnowledgeStore` (`Ananke.Qdrant`)
 Postgres impl: `PostgresKnowledgeStore` (`Ananke.Postgres`, experimental `ANNKEEXP004`)
 Hybrid weights: `SearchOptions.DenseWeight`, `KeywordWeight` (in-memory and Postgres)
+Chunk ids: `{source}:chunk:{hash}`, from the chunk's text; a re-index replaces only the chunks `DocumentProcessor` wrote (`document_chunk: true`)
 Records: `DatedRecordExtractor<TRecord>` (quote-checked), `DatedRecordWriter<TRecord>` (written by people), `DatedRecordReader<TRecord>`
 
 ### Empirical Memory
@@ -255,7 +256,7 @@ Qdrant impl: `QdrantEmpiricalMemory` (`Ananke.Learning`)
 - [Advanced Agent Features](docs/guides/11-advanced-agents.md): Caching, retries, decorators
 - [MCP & Interop](docs/guides/12-mcp-and-interop.md): MCP server, A2A protocol
 - [Design Tooling](docs/guides/13-design-tooling.md): DSL, YAML manifests, Mermaid
-- [Testing](docs/guides/14-testing.md): `SimulatedModel`, in-memory impls, test patterns
+- [Testing](docs/guides/14-testing.md): `SimulatedAgentModel`, in-memory impls, test patterns
 - [Empirical Memory](docs/guides/15-empirical-memory.md): `IEmpiricalMemory`, confidence, Qdrant
 - [Empirical Memory Tuning](docs/guides/15a-empirical-memory-tuning.md): Options and configuration
 - [Agentic Patterns](docs/guides/16-agentic-patterns.md): `AgenticPattern` builders
@@ -266,3 +267,4 @@ Qdrant impl: `QdrantEmpiricalMemory` (`Ananke.Learning`)
 - [Feature Index](docs/reference/features.md): Every feature, package, demo in one table
 - [Tools Reference](docs/reference/tools-reference.md): Full `ToolKit` API
 - [Advanced Agent Features Reference](docs/reference/advanced-agent-features.md): Decorator API
+- [Knowledge Benchmarks](docs/benchmarks.md): MultiHop-RAG (beside Cognee), MuSiQue and BEIR SciFact figures, and how to run each again

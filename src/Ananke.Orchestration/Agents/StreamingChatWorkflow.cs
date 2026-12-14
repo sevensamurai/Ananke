@@ -403,15 +403,10 @@ public static class StreamingChatWorkflow
                         if (onToolCall is not null)
                             await onToolCall(call.FunctionName, call.Arguments);
 
-                        ToolResult toolResult;
-                        if (!ToolDispatch.TryParseArguments(call.Arguments, call.FunctionName, out var args, out var parseError))
-                            toolResult = parseError;
-                        else if (toolKit!.Tools.TryGetValue(call.FunctionName, out var executor))
-                            toolResult = await ToolDispatch.InvokeAsync(executor, args, ct);
-                        else
-                            toolResult = await UnknownTools.ReportAsync(
-                                toolKit?.HallucinationObserver, call.FunctionName, toolKit?.Name, name,
-                                episodeId: string.Empty, timeProvider, ct);
+                        var (toolResult, _, _) = await ToolDispatch.DispatchAsync(
+                            call, toolKit?.Tools ?? new Dictionary<string, ToolDefinition>(),
+                            toolKit?.HallucinationObserver, toolKit?.Name, name,
+                            episodeId: string.Empty, timeProvider, ct);
 
                         if (onTool is not null)
                             await onTool(call.FunctionName, toolResult.Value);

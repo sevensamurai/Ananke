@@ -45,8 +45,8 @@ services:
 
   petadoption-web:
     build:
-      context: ../..
-      dockerfile: demos/PetAdoptionDemo/Dockerfile
+      context: ../../..
+      dockerfile: demos/05-applications/PetAdoptionDemo/Dockerfile
     image: petdemo-app:latest
     container_name: petdemo-web
     ports:
@@ -62,10 +62,10 @@ services:
       - Qdrant__Port=6334
       - Provider=${PROVIDER:-OpenAI}
       - OpenAI__ApiKey=${OPENAI_API_KEY:-}
-      - OpenAI__Model=${OPENAI_MODEL:-gpt-4.1-mini}
+      - OpenAI__Model=${OPENAI_MODEL:-gpt-5.4-mini}
       - OpenAI__EmbeddingModel=${OPENAI_EMBEDDING_MODEL:-text-embedding-3-small}
       - Google__ApiKey=${GOOGLE_API_KEY:-}
-      - Google__Model=${GOOGLE_MODEL:-gemini-2.5-flash}
+      - Google__Model=${GOOGLE_MODEL:-gemini-3.5-flash}
       - Google__EmbeddingModel=${GOOGLE_EMBEDDING_MODEL:-gemini-embedding-001}
     depends_on:
       qdrant:
@@ -78,8 +78,8 @@ services:
 
   petadoption-payments:
     build:
-      context: ../..
-      dockerfile: demos/PetAdoptionDemo/Dockerfile
+      context: ../../..
+      dockerfile: demos/05-applications/PetAdoptionDemo/Dockerfile
     image: petdemo-app:latest
     container_name: petdemo-payments
     command: ["--payment-service"]

@@ -17,7 +17,7 @@ input (voice and photo).
 | **Human-in-the-loop** | The Payment phase pauses the agent and waits for the user to submit card details via a separate `/api/payment` endpoint |
 | **Voice input** | Click 🎤 to record a voice message; sent as audio to the model |
 | **Photo input** | Click 📷 to attach a photo — useful for queries like *"looking for a pet like this"* |
-| **Multi-provider** | Runs on **OpenAI** (`gpt-4.1-mini`) or **Google Gemini** (`gemini-2.5-flash`) — swap with one config line |
+| **Multi-provider** | Runs on **OpenAI** (`gpt-5.4-mini`) or **Google Gemini** (`gemini-3.5-flash`) — swap with one config line |
 | **Docker** | Single `docker compose up --build` starts all 5 services; API keys supplied via `.env` |
 
 ---
@@ -60,18 +60,20 @@ The easiest way to run the demo. Docker builds the app and starts all five servi
 cp .env.example .env
 ```
 
-Open `.env` and set your API key:
+Open `.env` and set your API key and, if you want another model, its model line.
 
 **Google Gemini:**
 ```env
 PROVIDER=Google
 GOOGLE_API_KEY=AIza...
+GOOGLE_MODEL=gemini-3.5-flash
 ```
 
 **OpenAI:**
 ```env
 PROVIDER=OpenAI
 OPENAI_API_KEY=sk-...
+OPENAI_MODEL=gpt-5.4-mini
 ```
 
 ### 2. Build and start
@@ -130,13 +132,13 @@ Create a `secrets.json` file in the `PetAdoptionDemo` project directory (it is g
 }
 ```
 
-You can also override the model:
+You can also set the model with `Model` (shown here with the Google default):
 ```json
 {
   "Provider": "Google",
   "Google": {
     "ApiKey": "YOUR_KEY",
-    "Model": "gemini-2.5-pro"
+    "Model": "gemini-3.5-flash"
   }
 }
 ```
@@ -192,7 +194,7 @@ Then open **http://localhost:5033** in your browser.
 
 ```
 PetAdoptionDemo/
-├── Dockerfile              Multi-stage Docker build (context: solution root)
+├── Dockerfile              Multi-stage Docker build (context: src/, the solution root)
 ├── docker-compose.yml      All 5 services: Qdrant, Redis, MQTT, web app, payment worker
 ├── .env.example            Template for API key env vars (copy to .env)
 ├── mosquitto.conf          Mosquitto broker config (anonymous, port 1883)

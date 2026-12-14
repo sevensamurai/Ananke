@@ -44,7 +44,7 @@ var apiKey = Environment.GetEnvironmentVariable("OPENAI_API_KEY")
     ?? throw new InvalidOperationException("Set OPENAI_API_KEY first.");
 
 IStreamingAgentModel model = new OpenAIChatAgentModel(
-    new ChatClient("gpt-4.1-mini", new ApiKeyCredential(apiKey)));
+    new ChatClient("gpt-5.6-terra", new ApiKeyCredential(apiKey)));
 
 var tools = new ToolKit("assistant-tools")
     .AddTool("get_weather", "Gets the current weather for a city.",
@@ -103,7 +103,7 @@ using Ananke.Orchestration.Anthropic;
 
 IStreamingAgentModel model = AnthropicAgentModel.Create(
     apiKey,
-    "claude-sonnet-4-20250514");
+    "claude-sonnet-5-5");
 ```
 
 ### Google Gemini

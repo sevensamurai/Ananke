@@ -92,10 +92,7 @@ public sealed class SpendingLimit
     internal void Record(AgentResponse response)
     {
         var usage = response.Usage ?? TokenUsage.Zero;
-        var cost = usage.Cost
-            ?? (_fallbackRates is { } rates
-                ? usage.InputTokens / 1000m * rates.CostPer1KInputTokens + usage.OutputTokens / 1000m * rates.CostPer1KOutputTokens
-                : null);
+        var cost = usage.Cost ?? _fallbackRates?.EstimateCost(usage);
 
         lock (_lock)
         {

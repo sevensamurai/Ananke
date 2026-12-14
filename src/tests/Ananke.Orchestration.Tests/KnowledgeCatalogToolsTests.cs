@@ -79,6 +79,7 @@ public class KnowledgeCatalogToolsTests
         Metadata = new Dictionary<string, string>(targets.Select(t => KeyValuePair.Create(HyperlinkOptions.KeyFor(t), $"document:{t}")))
         {
             ["source"] = source,
+            [DocumentHeaderOptions.DocumentChunkKey] = "true",
         },
     };
 

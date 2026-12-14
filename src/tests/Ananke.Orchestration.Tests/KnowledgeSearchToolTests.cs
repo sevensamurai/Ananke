@@ -44,6 +44,17 @@ public class KnowledgeSearchToolTests
         text.ShouldContain("Date: before the second draft");
     }
 
+    [TestCase("03/04/2026", "03/04/2026")]
+    [TestCase("today", "today")]
+    [TestCase("2026-03-04", "2026-03-04")]
+    [TestCase("2026-03-04T10:00:00Z", "2026-03-04")]
+    public void FormatResults_ADate_IsADayOnlyAsTheListingReadsOne(string value, string printed)
+    {
+        var text = KnowledgeSearchTool.FormatResults([Chunk(new() { ["effective_at"] = value })]);
+
+        text.ShouldContain($"Date: {printed}{Environment.NewLine}", Case.Sensitive);
+    }
+
     [Test]
     public async Task SearchKnowledge_InKnowledgeTools_SaysWhatSupersedesAResult()
     {

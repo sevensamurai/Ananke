@@ -162,10 +162,10 @@ Two consequences to plan around:
 - **Enterprise model ids sit outside `ModelCatalog.Validate` and outside the `ANNKE001/2/3`
   analyzers.** Nothing will warn you that a model was deprecated — track the cloud's own lifecycle
   pages.
-- **A deployment name can collide with a known model id.** If you name a Foundry deployment `gpt-4o`
-  or `gpt-4.1`, the literal `"gpt-4o"` in your code matches a *deprecated* entry in
-  `model-lifecycle.json` and `ANNKE002` will flag it — advising a replacement that is wrong, because
-  a deployment name is an alias that may front any model at all.
+- **A deployment name can collide with a known model id.** If you name a Foundry deployment after
+  a deprecated model id, `gpt-4o` or `gpt-4.1`, the literal `"gpt-4o"` in your code matches a
+  *deprecated* entry in `model-lifecycle.json` and `ANNKE002` will flag it — advising a replacement
+  that is wrong, because a deployment name is an alias that may front any model at all.
 
   The fix is the sanctioned one from
   [model deprecations](../reference/model-deprecations.md) — an annotated pragma at the site:

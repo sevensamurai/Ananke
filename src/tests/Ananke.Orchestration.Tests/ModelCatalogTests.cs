@@ -23,6 +23,9 @@ public class ModelCatalogTests
     [TestCase("claude-haiku-4-5")]
     [TestCase("claude-sonnet-5")]
     [TestCase("claude-fable-5")]
+    [TestCase("claude-fable-5-1")]
+    [TestCase("claude-fable-5-2")]
+    [TestCase("claude-haiku-5-5")]
     [TestCase("gpt-5")]
     [TestCase("gpt-5-mini")]
     [TestCase("gpt-5-nano")]
@@ -274,7 +277,7 @@ public class ModelCatalogTests
 
     [TestCase(Models.Anthropic.Sonnet5, Models.Anthropic.Sonnet55)]
     [TestCase(Models.Anthropic.Opus5, Models.Anthropic.Opus55)]
-    [TestCase(Models.Anthropic.Fable5, Models.Anthropic.Fable51)]
+    [TestCase(Models.Anthropic.Fable5, Models.Anthropic.Fable52)]
     public void ToProfile_Claude5Template_IsLegacyAndNamesItsPointRelease(string model, string replacement)
     {
         var template = new[]
@@ -288,13 +291,78 @@ public class ModelCatalogTests
         profile.ReplacedBy.ShouldBe(replacement);
     }
 
+    // ── Cache rates ─────────────────────────────────────────────
+
+    [Test]
+    public void AnthropicTemplates_EachCarryCacheRates_AReadBelowInputAndAWriteAbove()
+    {
+        var claude = ModelCatalog.All.Where(t => t.Name.StartsWith("claude-", StringComparison.Ordinal)).ToList();
+
+        claude.Count.ShouldBe(11);
+        foreach (var template in claude)
+        {
+            template.CachedInputRateMultiplier.ShouldNotBeNull(template.Name).ShouldBeLessThan(1m);
+            template.CacheWriteRateMultiplier.ShouldBe(1.25m, template.Name);
+        }
+    }
+
+    [TestCase(Models.Anthropic.Opus55, 0.20, 5.00)]
+    [TestCase(Models.Anthropic.Fable52, 0.20, 10.00)]
+    public void WithCacheRates_AnthropicModel_GivesItsPublishedCacheRates(string model, decimal read, decimal write)
+    {
+        var input = model == Models.Anthropic.Opus55 ? 4m : 8m;
+
+        var rates = ModelCatalog.TryGet(model)!.WithCacheRates(ModelCostRates.PerMillion(input, output: input * 5));
+
+        rates.CostPer1KCachedInputTokens.ShouldBe(read / 1000m);
+        rates.CostPer1KCacheWriteTokens.ShouldBe(write / 1000m);
+    }
+
+    [Test]
+    public void WithCacheRates_RatesThatSetTheirOwn_KeepThem()
+    {
+        var own = ModelCostRates.PerMillion(input: 4m, output: 20m, cachedInput: 0.3m, cacheWrite: 6m);
+
+        ModelCatalog.Anthropic.ClaudeOpus5_5.WithCacheRates(own).ShouldBe(own);
+    }
+
+    [Test]
+    public void WithCacheRates_TemplateWithNone_LeavesTheRatesAsTheyAre()
+    {
+        var rates = ModelCostRates.PerMillion(input: 1m, output: 2m);
+
+        ModelCatalog.Meta.Llama3_2_3B.WithCacheRates(rates).ShouldBe(rates);
+    }
+
+    [Test]
+    public void ToProfile_RatesWithCacheRates_GetCostRatesKeepsThem()
+    {
+        var template = ModelCatalog.Anthropic.ClaudeOpus5_5;
+        var rates = template.WithCacheRates(ModelCostRates.PerMillion(input: 4m, output: 20m));
+
+        template.ToProfile(new FakeModel(), rates).GetCostRates().ShouldBe(rates);
+    }
+
     [Test]
     public void ToProfile_CurrentTemplate_HasNoReplacedBy()
     {
-        var profile = ModelCatalog.Anthropic.ClaudeFable5_1.ToProfile(new FakeModel());
+        var profile = ModelCatalog.Anthropic.ClaudeFable5_2.ToProfile(new FakeModel());
 
         profile.Status.ShouldBe(ModelStatus.Current);
         profile.ReplacedBy.ShouldBeNull();
+    }
+
+    [TestCase(Models.Anthropic.Fable51, Models.Anthropic.Fable52)]
+    [TestCase(Models.Anthropic.Haiku45, Models.Anthropic.Haiku55)]
+    public void ToProfile_SupersededTemplate_IsLegacyAndNamesItsSuccessor(string model, string replacement)
+    {
+        var template = new[] { ModelCatalog.Anthropic.ClaudeFable5_1, ModelCatalog.Anthropic.ClaudeHaiku4_5 }
+            .Single(t => t.Name == model);
+
+        var profile = template.ToProfile(new FakeModel());
+
+        profile.Status.ShouldBe(ModelStatus.Legacy);
+        profile.ReplacedBy.ShouldBe(replacement);
     }
 
     [Test]

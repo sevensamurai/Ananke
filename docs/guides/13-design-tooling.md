@@ -133,7 +133,7 @@ name: etl-pipeline
 models:
   planner:
     provider: openai
-    model: gpt-4.1-mini
+    model: gpt-5.6-terra
     config_key: OpenAI:ApiKey
   analyst:
     provider: anthropic

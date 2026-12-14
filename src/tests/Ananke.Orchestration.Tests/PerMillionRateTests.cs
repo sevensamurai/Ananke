@@ -83,4 +83,39 @@ public class PerMillionRateTests
         // Local or self-hosted models: declaring zero must stay zero, not become a tiny number.
         ModelCostRates.PerMillion(0m, 0m).EstimateCost(Tokens(5_000_000, 5_000_000)).ShouldBe(0m);
     }
+
+    private static TokenUsage Cached(int input, int output, int? read, int? write) =>
+        new() { InputTokens = input, OutputTokens = output, CachedInputTokens = read, CacheWriteTokens = write };
+
+    [Test]
+    public void EstimateCost_WithCacheRates_PricesReadsAndWritesAtTheirOwnRates()
+    {
+        var rates = ModelCostRates.PerMillion(input: 4m, output: 20m, cachedInput: 0.2m, cacheWrite: 5m);
+
+        // 1M input, of which 600K read from the cache and 300K written to it: 100K uncached.
+        rates.EstimateCost(Cached(1_000_000, 1_000_000, read: 600_000, write: 300_000))
+            .ShouldBe(0.4m + 0.12m + 1.5m + 20m);
+    }
+
+    [Test]
+    public void EstimateCost_WithOnlyACachedReadRate_PricesWritesAtTheInputRate()
+    {
+        var rates = ModelCostRates.PerMillion(input: 4m, output: 20m, cachedInput: 0.2m);
+
+        rates.EstimateCost(Cached(1_000_000, 0, read: 500_000, write: 500_000)).ShouldBe(0.1m + 2m);
+    }
+
+    [TestCase(1_000_000, 0, null, null)]
+    [TestCase(1_000_000, 250_000, 600_000, null)]
+    [TestCase(1_000_000, 250_000, 600_000, 300_000)]
+    [TestCase(1_234_567, 7_654_321, null, 99_999)]
+    public void EstimateCost_NoCacheRates_IsTheInputAndOutputPriceAsBefore(int input, int output, int? read, int? write)
+    {
+        var rates = ModelCostRates.PerMillion(input: 0.15m, output: 0.60m);
+
+        rates.CostPer1KCachedInputTokens.ShouldBeNull();
+        rates.CostPer1KCacheWriteTokens.ShouldBeNull();
+        rates.EstimateCost(Cached(input, output, read, write))
+            .ShouldBe(input / 1000m * rates.CostPer1KInputTokens + output / 1000m * rates.CostPer1KOutputTokens);
+    }
 }

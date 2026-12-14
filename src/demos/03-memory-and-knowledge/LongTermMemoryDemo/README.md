@@ -47,7 +47,7 @@ Edit `secrets.json` with your OpenAI API key:
 {
   "OpenAI": {
     "ApiKey": "sk-proj-your-key-here",
-    "Model": "gpt-4.1-mini"
+    "Model": "gpt-5.4-mini"
   }
 }
 ```
@@ -58,23 +58,23 @@ Edit `secrets.json` with your OpenAI API key:
 cd src
 
 # In-memory store (no infrastructure needed)
-dotnet run --project demos/LongTermMemoryDemo
+dotnet run --project demos/03-memory-and-knowledge/LongTermMemoryDemo
 
 # Qdrant-backed store
-docker compose -f demos/LongTermMemoryDemo/docker-compose.yml up -d
-dotnet run --project demos/LongTermMemoryDemo -- --qdrant
+docker compose -f demos/03-memory-and-knowledge/LongTermMemoryDemo/docker-compose.yml up -d
+dotnet run --project demos/03-memory-and-knowledge/LongTermMemoryDemo -- --qdrant
 
 # With knowledge catalog (LLM-enriched metadata + time decay)
-dotnet run --project demos/LongTermMemoryDemo -- --catalog
+dotnet run --project demos/03-memory-and-knowledge/LongTermMemoryDemo -- --catalog
 
 # With cross-document linking (graph-expanded search)
-dotnet run --project demos/LongTermMemoryDemo -- --linking
+dotnet run --project demos/03-memory-and-knowledge/LongTermMemoryDemo -- --linking
 
 # Catalog + linking (full pipeline)
-dotnet run --project demos/LongTermMemoryDemo -- --catalog --linking
+dotnet run --project demos/03-memory-and-knowledge/LongTermMemoryDemo -- --catalog --linking
 
 # Full featured: Qdrant + catalog + linking
-dotnet run --project demos/LongTermMemoryDemo -- --qdrant --catalog --linking
+dotnet run --project demos/03-memory-and-knowledge/LongTermMemoryDemo -- --qdrant --catalog --linking
 ```
 
 ### Flags

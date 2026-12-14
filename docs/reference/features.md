@@ -28,7 +28,7 @@ relevant documentation guide and demo (where available).
 |---|---|---|---|
 | **AgentJob** | Drop an LLM into a workflow job with tool calling and structured output | [03 — Agents](../guides/03-agents.md) | [BasicAgentDemo](https://github.com/sevensamurai/Ananke/tree/main/src/demos/01-foundations/BasicAgentDemo) |
 | **OpenAI provider** | `OpenAIChatAgentModel` — GPT-4.1, GPT-4o, o-series, and any compatible endpoint | [03 — Agents](../guides/03-agents.md) | [BasicAgentDemo](https://github.com/sevensamurai/Ananke/tree/main/src/demos/01-foundations/BasicAgentDemo) |
-| **Anthropic provider** | `AnthropicAgentModel` — Claude Sonnet, Haiku, Opus | [03 — Agents](../guides/03-agents.md) | — |
+| **Anthropic provider** | `AnthropicAgentModel` — Claude Sonnet, Haiku, Opus, Fable; prompt caching (`promptCaching`) | [03 — Agents](../guides/03-agents.md) | — |
 | **Google Gemini provider** | `GeminiAgentModel` — Gemini 2.5 Pro, Flash | [03 — Agents](../guides/03-agents.md) | — |
 | **Local / custom endpoints** | Ollama, LM Studio, vLLM, Azure OpenAI, Groq, Deepseek, Together AI | [17 — Local Models](../guides/17-local-models.md) | — |
 | **Model classification** | `ModelClassification` — size class, parameter count, weights (API-only / open), licence SPDX and OSI status, family. Queryable via `ModelCatalog.SmallModels` / `.LicensedUnder(...)`, kept out of routing so it can never affect what gets selected | [17 — Local Models](../guides/17-local-models.md) | — |
@@ -58,19 +58,21 @@ relevant documentation guide and demo (where available).
 
 | Feature | Description | Guide | Demo |
 |---|---|---|---|
-| **Document processor** | Extract → chunk → embed → store pipeline for any document format | [06 — Memory](../guides/06-memory.md) | [LongTermMemoryDemo](https://github.com/sevensamurai/Ananke/tree/main/src/demos/03-memory-and-knowledge/LongTermMemoryDemo) |
+| **Document processor** | Extract → chunk → embed → store pipeline for any document format; chunk ids come from each chunk's text, and indexing a source again replaces only the processor's own chunks | [06 — Memory](../guides/06-memory.md) | [LongTermMemoryDemo](https://github.com/sevensamurai/Ananke/tree/main/src/demos/03-memory-and-knowledge/LongTermMemoryDemo) |
 | **PDF extractor** | Extract text from PDFs preserving headings, links, and structure as Markdown | [06 — Memory](../guides/06-memory.md) | [LongTermMemoryDemo](https://github.com/sevensamurai/Ananke/tree/main/src/demos/03-memory-and-knowledge/LongTermMemoryDemo) |
 | **Markdown extractor** | Parse Markdown structure into normalized sections for chunking | [06 — Memory](../guides/06-memory.md) | — |
 | **Sliding window chunker** | Heading-aware chunking with configurable overlap | [06 — Memory](../guides/06-memory.md) | — |
-| **Knowledge store** | `IKnowledgeStore` — vector-indexed storage with semantic search and metadata filtering | [06 — Memory](../guides/06-memory.md) | [LongTermMemoryDemo](https://github.com/sevensamurai/Ananke/tree/main/src/demos/03-memory-and-knowledge/LongTermMemoryDemo) |
-| **In-memory knowledge store** | Zero-config vector store for dev/test | [06 — Memory](../guides/06-memory.md) | [LongTermMemoryDemo](https://github.com/sevensamurai/Ananke/tree/main/src/demos/03-memory-and-knowledge/LongTermMemoryDemo) |
-| **Qdrant knowledge store** | Persistent, distributed vector store via Qdrant | [06 — Memory](../guides/06-memory.md) | — |
+| **Knowledge store** | `IKnowledgeStore` — chunk storage searched by embedding, keyword or both (`SearchMode`), with metadata filtering | [06 — Memory](../guides/06-memory.md) | [LongTermMemoryDemo](https://github.com/sevensamurai/Ananke/tree/main/src/demos/03-memory-and-knowledge/LongTermMemoryDemo) |
+| **In-memory knowledge store** | Zero-config store with embedding, keyword and hybrid search | [06 — Memory](../guides/06-memory.md) | [LongTermMemoryDemo](https://github.com/sevensamurai/Ananke/tree/main/src/demos/03-memory-and-knowledge/LongTermMemoryDemo) |
+| **Postgres knowledge store** | `PostgresKnowledgeStore` — persistent store on Postgres with pgvector: embedding, keyword (BM25) and hybrid search | [06 — Memory](../guides/06-memory.md) | — |
+| **Qdrant knowledge store** | Persistent, distributed vector store via Qdrant, embedding search only | [06 — Memory](../guides/06-memory.md) | — |
 | **Knowledge catalog** | Document-level metadata with LLM-enriched keywords, categories, and summaries | [06 — Memory](../guides/06-memory.md) | — |
 | **Time-decay reranking** | Configurable half-life + floor weight to deprioritize older documents | [06 — Memory](../guides/06-memory.md) | — |
 | **Agent-driven ingestion** | `KnowledgeTools` — agents can index documents and search them in the same chat | [06 — Memory](../guides/06-memory.md) | [LongTermMemoryDemo](https://github.com/sevensamurai/Ananke/tree/main/src/demos/03-memory-and-knowledge/LongTermMemoryDemo) |
 | **Knowledge search tool** | `KnowledgeSearchTool` — auto-generated search tool for agent integration | [06 — Memory](../guides/06-memory.md) | [LongTermMemoryDemo](https://github.com/sevensamurai/Ananke/tree/main/src/demos/03-memory-and-knowledge/LongTermMemoryDemo) |
 | **Catalog discovery tools** | `KnowledgeCatalogTools` — agent tools for browsing sources in the catalog | [06 — Memory](../guides/06-memory.md) | — |
-| **Embedding model** | `IEmbeddingModel` abstraction with OpenAI implementation (text-embedding-3-*) | [06 — Memory](../guides/06-memory.md) | — |
+| **Embedding model** | `IEmbeddingModel` abstraction: OpenAI (text-embedding-3-*) or any OpenAI-compatible endpoint, `GeminiEmbeddingModel`, and `OnnxEmbeddingModel` in the process | [06 — Memory](../guides/06-memory.md) | — |
+| **Knowledge benchmarks** | The knowledge layer measured on MultiHop-RAG, MuSiQue and BEIR's SciFact, with the harness to run it again: at finding documents, vector search matches the embedder's published figure and keyword search is level with BM25 or just below it; at answering from several articles, at least as good as Cognee, not shown better; weak on chains one search cannot follow | [Knowledge Benchmarks](../benchmarks.md) | — |
 
 ## Human-in-the-Loop
 

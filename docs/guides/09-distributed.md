@@ -79,6 +79,37 @@ For dev/test, use the in-memory alternative:
 var locker = new InMemoryDistributedLock();
 ```
 
+### A paused server
+
+A paused Redis or Valkey server (a frozen process or container) keeps its connection open, so at first the client still
+reports it connected and a lock call sends its commands. The call makes several, one after another, and each waits out a
+client timeout. While the server stays paused, such a call ends in one of two ways:
+
+- **The client's timeouts run out:** `LockAcquired` is false and the action doesn't run. With the client's defaults
+  this takes about 40 s.
+- **The caller cancels:** `OperationCanceledException`, but not at once. The call first waits for the attempt in
+  progress, whose commands time out: with the defaults, a call cancelled early returns about 11 s after it began.
+
+Once commands have gone unanswered for a while (about 20 s with the defaults), the client drops the connection. From
+then until the server answers again, a lock call returns at once: `LockAcquired` is false and `ErrorMessage` is
+`Not connected to Redis`.
+
+To shorten the wait, set `SyncTimeoutMs`; 1000 is a value to start from:
+
+```csharp
+var config = Options.Create(new CacheConfig { Host = "localhost", SyncTimeoutMs = 1000 });
+```
+
+With it, the call returns after about 11 s, or about 3 s when cancelled early. `AsyncTimeoutMs` applies too, to the
+commands sent asynchronously: leave it unset and it takes the sync value, unless a `ConnectionString` sets
+`asyncTimeout`. Between them the two limit every command on the connection, value reads and writes included, so keep
+them above the slowest command a healthy server answers. On an `IConnectionMultiplexer` the host passes in, set
+`syncTimeout` and `asyncTimeout` on that connection instead.
+
+`RunCoordinatedActionWithRetryAsync`, which a state machine transition goes through, waits this long on its first
+attempt. With the defaults, or `SyncTimeoutMs` alone, the client has dropped the connection by then, so the further
+attempts answer at once and add little beyond the delays between them.
+
 ---
 
 ## Redis Key-Value Store
@@ -268,7 +299,7 @@ dotnet run -- --payment-service   # standalone MQTT payment listener
 
 Infrastructure (Docker):
 ```bash
-cd src/demos/PetAdoptionDemo
+cd src/demos/05-applications/PetAdoptionDemo
 docker compose up -d    # starts Qdrant, MQTT, and Redis
 ```
 

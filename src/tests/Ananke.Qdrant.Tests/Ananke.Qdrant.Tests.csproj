@@ -21,6 +21,7 @@
     <ProjectReference Include="..\..\Ananke.Qdrant\Ananke.Qdrant.csproj" />
     <ProjectReference Include="..\..\Ananke.Orchestration\Ananke.Orchestration.csproj" />
     <Compile Include="..\Ananke.Orchestration.Tests\DatedRecordListingCases.cs" Link="DatedRecordListingCases.cs" />
+    <Compile Include="..\Ananke.Orchestration.Tests\DatedRecordWriterCases.cs" Link="DatedRecordWriterCases.cs" />
     <Compile Include="..\Ananke.Orchestration.Knowledge.Tests\ChunkIdCases.cs" Link="ChunkIdCases.cs" />
     <Compile Include="..\Ananke.Orchestration.Knowledge.Tests\DottedKeyFilterCases.cs" Link="DottedKeyFilterCases.cs" />
     <Compile Include="..\Ananke.Orchestration.Knowledge.Tests\IdFilterCases.cs" Link="IdFilterCases.cs" />

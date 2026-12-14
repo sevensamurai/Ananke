@@ -37,8 +37,11 @@ public interface ICheckpointStore
     Task DeleteAsync(string executionId, CancellationToken ct = default);
 
     /// <summary>
-    /// Returns <see langword="true"/> if a non-expired checkpoint exists for
-    /// <paramref name="executionId"/>.
+    /// Returns <see langword="true"/> if a non-expired checkpoint is stored for <paramref name="executionId"/>. It
+    /// answers that a checkpoint is stored, not that it loads: <see cref="LoadAsync{TState}"/> can still fail for one
+    /// whose state no longer reads as the type it is asked for, by giving <see langword="null"/>
+    /// (<see cref="KeyValueCheckpointStore"/>) or by throwing (<see cref="InMemoryCheckpointStore"/>,
+    /// <see cref="FileCheckpointStore"/>).
     /// </summary>
     Task<bool> ExistsAsync(string executionId, CancellationToken ct = default);
 

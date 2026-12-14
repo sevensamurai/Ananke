@@ -1,31 +1,27 @@
-# Build outputs
+# Demos: only PetAdoptionDemo is built from this context. These lines come first: a
+# re-include (!) also re-includes everything under it that an earlier line excluded, so the
+# exclusions below (bin/, obj/, secrets.json, .env) must follow it to apply inside the demo.
+demos/*
+!demos/05-applications
+demos/05-applications/*
+!demos/05-applications/PetAdoptionDemo
+
+# Build outputs (a host obj/ breaks the publish with NETSDK1064)
 **/bin/
 **/obj/
 
 # IDE and tooling
-.vs/
-.idea/
-*.user
-*.suo
+**/.vs/
+**/.idea/
+**/*.user
+**/*.suo
 
 # Secrets — pass API keys via environment variables instead
 **/secrets.json
+**/.env
 
 # Test projects
 tests/
-
-# Demos not needed for PetAdoptionDemo build
-demos/StateMachineDemo/
-demos/SimpleWorkflowDemo/
-demos/BasicAgentDemo/
-demos/ExtendedFlowDemo/
-demos/LongTermMemoryDemo/
-demos/DistributedServicesDemo/
-demos/McpServerDemo/
-demos/AgentToAgentProtocolDemo/
-demos/AgenticWebDemo/
-demos/DesignPipelineDemo/
-demos/Connect4Demo/
 
 # Unrelated library projects
 Ananke.MCP/

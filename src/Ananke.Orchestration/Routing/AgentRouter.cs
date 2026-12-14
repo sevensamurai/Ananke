@@ -81,23 +81,43 @@ public sealed class AgentRouter<TState> : IRouter<TState>
         var round = 0;
         while (response.RequiresAction && _toolKit is not null)
         {
-            if (++round > _maxToolRounds)
-                break;
-
             messages.Add(AgentMessage.Assistant(response.Text ?? string.Empty, response.ToolCalls));
 
-            foreach (var call in response.ToolCalls!)
+            // Set when the tool rounds end: the round limit is reached, or a tool returned an
+            // error that will not succeed on retry. The model is then asked for its choice once
+            // more, with no tools offered.
+            string? stop = null;
+            if (++round > _maxToolRounds)
             {
-                ToolResult toolResult;
-                if (!ToolDispatch.TryParseArguments(call.Arguments, call.FunctionName, out var args, out var parseError))
-                    toolResult = parseError;
-                else if (_toolKit.Tools.TryGetValue(call.FunctionName, out var executor))
-                    toolResult = await ToolDispatch.InvokeAsync(executor, args, ct);
-                else
-                    toolResult = await UnknownTools.ReportAsync(
-                        _toolKit.HallucinationObserver, call.FunctionName, _toolKit.Name, RouterAgentId,
+                foreach (var call in response.ToolCalls!)
+                    messages.Add(AgentMessage.ToolResult(call.Id, "Not executed: the tool-call limit was reached."));
+                stop = "You have reached the tool-call limit. Do not call tools.";
+            }
+            else
+            {
+                var hasNonRetryable = false;
+                foreach (var call in response.ToolCalls!)
+                {
+                    var (toolResult, _, _) = await ToolDispatch.DispatchAsync(
+                        call, _toolKit.Tools, _toolKit.HallucinationObserver, _toolKit.Name, RouterAgentId,
                         episodeId: string.Empty, TimeProvider.System, ct);
-                messages.Add(AgentMessage.ToolResult(call.Id, toolResult.Value));
+                    if (toolResult.IsError && !toolResult.IsRetryable)
+                        hasNonRetryable = true;
+                    messages.Add(AgentMessage.ToolResult(call.Id, toolResult.Value));
+                }
+
+                if (hasNonRetryable)
+                    stop = "One or more tools returned a permanent error that will not succeed on retry. Do not call tools.";
+            }
+
+            if (stop is not null)
+            {
+                messages.Add(AgentMessage.User(
+                    $"{stop} Using the information you already have, respond with exactly one of: {optionsList}. No explanation."));
+                request = request with { Messages = messages, Tools = null };
+                response = await _model.GenerateAsync(request, ct);
+                await UsageRecording.ReportAsync(response, ct);
+                break;
             }
 
             request = request with { Messages = messages };
@@ -110,12 +130,13 @@ public sealed class AgentRouter<TState> : IRouter<TState>
         if (matched is not null)
             return matched;
 
-        // Retry: ask the model again up to _maxRoutingRetries additional times.
+        // Retry: ask the model again up to _maxRoutingRetries additional times. The retries offer
+        // no tools: a tool call here is not run, and would only spend the retry.
         for (var retry = 0; retry < _maxRoutingRetries; retry++)
         {
             messages.Add(AgentMessage.User(
                 $"'{choice}' is not a valid option. You must respond with exactly one of: {optionsList}. No explanation."));
-            request = request with { Messages = messages };
+            request = request with { Messages = messages, Tools = null };
             response = await _model.GenerateAsync(request, ct);
             await UsageRecording.ReportAsync(response, ct);
             choice = response.Text?.Trim() ?? string.Empty;
@@ -198,7 +219,9 @@ public sealed class AgentRouter<TState> : IRouter<TState>
         /// <summary>
         /// Maximum number of additional LLM calls when the model returns an unrecognized
         /// option. After <c>MaxRoutingRetries + 1</c> total attempts,
-        /// <see cref="AgentRoutingException"/> is thrown. Default is 2.
+        /// <see cref="AgentRoutingException"/> is thrown. Default is 2. When the tool rounds end on a
+        /// non-retryable tool result or the round limit, the call that asks for the choice without
+        /// tools is one more attempt before these.
         /// </summary>
         public Builder WithMaxRoutingRetries(int max)
         {

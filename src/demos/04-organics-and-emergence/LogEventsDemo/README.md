@@ -9,7 +9,7 @@ No LLM or external services required.
 ## Quick Start
 
 ```bash
-cd demos/LogEventsDemo
+cd src/demos/04-organics-and-emergence/LogEventsDemo
 dotnet run                        # 200 ticks + interactive REPL
 dotnet run -- --ticks 500         # generate 500 ticks of log data
 dotnet run -- --auto              # run simulation, detect, learn, print report (no REPL)

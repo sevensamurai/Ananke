@@ -1,4 +1,5 @@
 using Ananke.Abstractions.Agents;
+using Ananke.Orchestration.Knowledge.Documents;
 using Ananke.Orchestration.Knowledge.Linking;
 using Shouldly;
 
@@ -17,15 +18,20 @@ public class DocumentLinkExtractorTests
         _graph = new InMemoryDocumentLinkGraph();
     }
 
-    private static KnowledgeChunk Chunk(string id, string text, float score, string? source = null) => new()
+#pragma warning disable ANNKEEXP004 // the marker key is experimental
+    private static KnowledgeChunk Chunk(string id, string text, float score, string? source = null, bool documentChunk = true) => new()
     {
         Id = id,
         Text = text,
         Score = score,
-        Metadata = source is null
-            ? new Dictionary<string, string>()
-            : new Dictionary<string, string> { ["source"] = source }
+        Metadata = (source, documentChunk) switch
+        {
+            (null, _) => new Dictionary<string, string>(),
+            (_, true) => new Dictionary<string, string> { ["source"] = source, [DocumentHeaderOptions.DocumentChunkKey] = "true" },
+            _ => new Dictionary<string, string> { ["source"] = source },
+        }
     };
+#pragma warning restore ANNKEEXP004
 
     [Test]
     public void Constructor_NullModel_Throws() =>
@@ -193,6 +199,25 @@ public class DocumentLinkExtractorTests
         links[0].TargetId.ShouldBe("c2");
     }
 
+    [Test]
+    public async Task LinkSourceAsync_ANoteStoredUnderTheSource_IsNotLinked()
+    {
+        _store.SetSourceChunks("src-a",
+        [
+            Chunk("c1", "chunk one", 1f, "src-a"),
+            Chunk("note", "a note", 1f, "src-a", documentChunk: false),
+        ]);
+        _store.SetCandidates("chunk one", [Chunk("c2", "chunk two", 0.9f, "src-b")]);
+        _store.SetCandidates("a note", [Chunk("c3", "chunk three", 0.9f, "src-b")]);
+
+        var extractor = new DocumentLinkExtractor(new FakeAgentModel("extends", 0.9f), _store, _graph);
+
+        await extractor.LinkSourceAsync("src-a");
+
+        (await _graph.GetLinksAsync("c1")).ShouldHaveSingleItem().TargetId.ShouldBe("c2");
+        (await _graph.GetLinksAsync("note")).ShouldBeEmpty();
+    }
+
     // ── fakes ────────────────────────────────────────────────────────────────
     // DocumentLinkExtractor's own boundaries (IAgentModel, IKnowledgeStore) are faked by hand,
     // matching the pattern used elsewhere in the solution (e.g. WorkflowActivatorTests.FakeModel)
@@ -252,10 +277,12 @@ public class DocumentLinkExtractorTests
             string query, SearchOptions? options = null, CancellationToken ct = default)
         {
             // The extractor's first call per source always searches with an empty query and a
-            // "source" filter — route it by the filter value. All later calls search by chunk text.
+            // "source" filter — route it by the filter value, keeping the chunks whose metadata has
+            // every entry of the filter. All later calls search by chunk text.
             if (query.Length == 0 && options?.Filter is { } filter && filter.TryGetValue("source", out var sourceId))
             {
-                return Task.FromResult(_bySourceId.GetValueOrDefault(sourceId, []));
+                return Task.FromResult<IReadOnlyList<KnowledgeChunk>>([.. _bySourceId.GetValueOrDefault(sourceId, [])
+                    .Where(c => filter.All(f => c.Metadata.GetValueOrDefault(f.Key) == f.Value))]);
             }
 
             return Task.FromResult(_byCandidateQuery.GetValueOrDefault(query, []));

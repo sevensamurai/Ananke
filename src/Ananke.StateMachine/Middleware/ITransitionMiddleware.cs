@@ -42,21 +42,6 @@ public interface ITransitionMiddleware<C, S, T>
 }
 
 /// <summary>
-/// Middleware for intercepting notifications.
-/// </summary>
-/// <typeparam name="C">Context type</typeparam>
-/// <typeparam name="N">Notification enum type</typeparam>
-public interface INotificationMiddleware<C, N>
-    where C : IBaseContext
-    where N : Enum
-{
-    /// <summary>
-    /// Invokes the middleware with the notification context.
-    /// </summary>
-    Task InvokeAsync(C context, N notification, Func<Task> next);
-}
-
-/// <summary>
 /// Base class for transition middleware with default pass-through behavior
 /// </summary>
 public abstract class TransitionMiddlewareBase<C, S, T> : ITransitionMiddleware<C, S, T>

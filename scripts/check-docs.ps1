@@ -39,6 +39,12 @@
     An iteration once landed eleven public plan-tier types and documented none of them,
     with this script green throughout.
 
+    A FOURTH check reads every line, fenced samples included, of docs/, the repo-root
+    Markdown, llms*.txt and every README.md under src/ (packages, demos, tests) for a model id that
+    Models.cs marks [Obsolete] or that the "Removed models" table of model-deprecations.md
+    lists: a copied sample with one fails the build (ANNKE002) or its first call. A line that
+    says "deprecated", or sits inside a `#pragma warning disable ANNKE00x` span, passes.
+
     This is NOT a semantic check. It does not verify signatures, namespaces, or that a
     type is used correctly -- only that the identifier or path exists. It is a fast
     first guard, not a substitute for review or compilation.
@@ -206,6 +212,8 @@ foreach ($r in $scanRoots) {
 # CLAUDE.md is instructions for an agent session, not documentation of the code: it names
 # placeholder identifiers (ClassName, FeatureName) and a release-notes path template.
 $mdFiles = @($mdFiles | Where-Object { $_.Name -ne 'CLAUDE.md' } | Sort-Object FullName -Unique)
+# llms.txt and llms-full.txt are Markdown in all but name, and the copy an LLM reads first.
+$mdFiles += @(Get-ChildItem -Path $root -Filter 'llms*.txt' -File)
 
 # Identifier checking is suppressed on three kinds of file; path checking is not
 # suppressed anywhere, because a link that does not resolve is wrong in any file.
@@ -326,6 +334,63 @@ foreach ($f in $mdFiles) {
     }
 }
 
+# --- Deprecated and removed model ids ----------------------------------------------
+# A sample that names a model id Models.cs marks [Obsolete] fails the build of whoever copies
+# it (ANNKE002, TreatWarningsAsErrors); one the provider removed fails at the first call. The
+# ids come from Models.cs ([Obsolete] constants) and from the "Removed models" table of
+# model-deprecations.md, the one page exempt from this check. Every line is read, fenced or
+# not. A line that itself says "deprecated", or sits inside a `#pragma warning disable
+# ANNKE00x` ... `restore` span, is about the deprecation and passes.
+$modelsCs   = Join-Path $root 'src/Ananke.Abstractions/Agents/Models.cs'
+$deprecDoc  = Join-Path $root 'docs/reference/model-deprecations.md'
+$staleIds   = [System.Collections.Generic.Dictionary[string,string]]::new()
+# The attribute's arguments may hold ']' inside a string, and other attributes may sit between it
+# and the constant: an id the pattern misses would leave the check silently green.
+$obsoleteConst = [regex] '\[Obsolete\((?:"[^"]*"|[^)"])*\)\]\s*(?:\[[^\]]*\]\s*)*public const string \w+ = "([^"]+)"'
+foreach ($m in $obsoleteConst.Matches([System.IO.File]::ReadAllText($modelsCs))) {
+    $staleIds[$m.Groups[1].Value] = 'deprecated'
+}
+$inRemoved = $false
+foreach ($line in [System.IO.File]::ReadAllLines($deprecDoc)) {
+    if ($line -match '^#+\s') { $inRemoved = $line -match '^###\s+Removed models'; continue }
+    if ($inRemoved -and $line -match '^\|\s*`([^`]+)`\s*\|') { $staleIds[$Matches[1]] = 'removed' }
+}
+$modelFindings = [System.Collections.Generic.List[object]]::new()
+if ($staleIds.Count -gt 0) {
+    # Longest first, so gpt-4.1-mini is not read as gpt-4.1. A snapshot or alias of an id counts
+    # as that id: claude-sonnet-4-20250514, gpt-4o-2024-08-06, gemini-2.0-flash-001,
+    # claude-3-5-sonnet-latest, and a Bedrock version (-v1:0) after any of them. A longer id
+    # (gpt-5.6-sol) does not.
+    $alts = ($staleIds.Keys | Sort-Object Length -Descending | ForEach-Object { [regex]::Escape($_) }) -join '|'
+    $staleIdRegex = [regex] "(?<![A-Za-z0-9\-]|\d\.)($alts)(?:-\d{8}|-\d{4}-\d{2}-\d{2}|-\d{3}|-latest)?(?:-v\d+(?::\d+)?)?(?![A-Za-z0-9\-]|\.\d)"
+    # A directive line only (a prose mention of the pragma does not open a span), and the id may
+    # follow others in the list (#pragma warning disable CS0618, ANNKE002).
+    $pragmaOff = [regex] '^\s*#pragma\s+warning\s+disable\b[^/]*\bANNKE00'
+    $pragmaOn  = [regex] '^\s*#pragma\s+warning\s+restore\b[^/]*\bANNKE00'
+    $modelFiles = @(Get-ChildItem -Path (Join-Path $root 'docs') -Recurse -Filter '*.md' -File)
+    $modelFiles += @($mdFiles | Where-Object {
+        $_.DirectoryName -eq $root -or
+        $_.Name -eq 'README.md'
+    })
+    $modelFiles = @($modelFiles | Where-Object { $_.FullName -ne $deprecDoc } | Sort-Object FullName -Unique)
+    foreach ($f in $modelFiles) {
+        $rel = $f.FullName.Substring($root.Length).TrimStart('\','/')
+        $inPragma = $false
+        $lineNo = 0
+        foreach ($line in [System.IO.File]::ReadAllLines($f.FullName)) {
+            $lineNo++
+            if ($pragmaOff.IsMatch($line)) { $inPragma = $true;  continue }
+            if ($pragmaOn.IsMatch($line))  { $inPragma = $false; continue }
+            if ($inPragma -or $line -match '(?i)deprecated') { continue }
+            foreach ($m in $staleIdRegex.Matches($line)) {
+                $modelFindings.Add([pscustomobject]@{
+                    Id = $m.Value; Status = $staleIds[$m.Groups[1].Value]; File = $rel; Line = $lineNo; Text = $line.Trim()
+                })
+            }
+        }
+    }
+}
+
 # --- Required names ----------------------------------------------------------------
 # Raw text rather than the tokenizer: a required name may be dotted (PlanHaltCause.Blocked)
 # or may legitimately be documented in a fenced block, and this check asks only whether
@@ -347,7 +412,7 @@ if ($required.Count -gt 0) {
 Write-Host ''
 Write-Host ("Scanned {0} Markdown files under: {1}" -f $mdCount, ($scanRoots -join ', '))
 
-if ($findings.Count -eq 0 -and $pathFindings.Count -eq 0 -and $missingRequired.Count -eq 0) {
+if ($findings.Count -eq 0 -and $pathFindings.Count -eq 0 -and $missingRequired.Count -eq 0 -and $modelFindings.Count -eq 0) {
     Write-Host 'No documentation drift found. [OK]' -ForegroundColor Green
     exit 0
 }
@@ -385,6 +450,17 @@ if ($missingRequired.Count -gt 0) {
     Write-Host ''
     Write-Host 'Document it, or drop it from:' -ForegroundColor DarkGray
     Write-Host ("  {0}" -f ($RequiredFile.Substring($root.Length).TrimStart('\','/'))) -ForegroundColor DarkGray
+}
+
+if ($modelFindings.Count -gt 0) {
+    Write-Host ''
+    Write-Host ("Found {0} deprecated or removed model id(s) in docs:" -f $modelFindings.Count) -ForegroundColor Yellow
+    Write-Host '(each fails the build of a copied sample, or its first call; use a current id from Models.cs)' -ForegroundColor DarkGray
+    Write-Host ''
+    foreach ($occ in ($modelFindings | Sort-Object File, Line)) {
+        Write-Host ("  {0} ({1})  {2}:{3}" -f $occ.Id, $occ.Status, $occ.File, $occ.Line) -ForegroundColor Red
+        if ($ShowContext) { Write-Host ("        | {0}" -f $occ.Text) -ForegroundColor DarkGray }
+    }
 }
 
 if ($pathFindings.Count -gt 0) {

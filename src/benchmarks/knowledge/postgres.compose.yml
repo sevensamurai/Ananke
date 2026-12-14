@@ -1,0 +1,16 @@
+# Postgres with pgvector for the bench's --store postgres. Started by postgres.sh, which takes the project name and the
+# port from the environment or its defaults; nothing is kept when it is taken down.
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: bench
+      POSTGRES_PASSWORD: bench
+      POSTGRES_DB: bench
+    ports:
+      - "127.0.0.1:${DEVENV_PORT:?start it with postgres.sh}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U bench -d bench"]
+      interval: 2s
+      timeout: 5s
+      retries: 30

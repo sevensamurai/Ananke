@@ -31,7 +31,8 @@ Inherit the fixture in the adapter's test project and supply the adapter:
 public sealed class OpenAIConformanceTests : StreamingAgentModelConformanceTests
 {
     protected override IStreamingAgentModel CreateModel() =>
-        new OpenAIChatAgentModel(StubbedClient(), "gpt-4o-mini");
+        new OpenAIChatAgentModel(
+            new ChatClient("gpt-5.4-mini", new ApiKeyCredential("stub-key"), StubbedOptions()));
 }
 ```
 

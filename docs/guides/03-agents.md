@@ -36,7 +36,7 @@ using OpenAI.Chat;
 using System.ClientModel;
 
 IStreamingAgentModel model = new OpenAIChatAgentModel(
-    new ChatClient("gpt-4.1-mini", new ApiKeyCredential(apiKey)));
+    new ChatClient("gpt-5.6-terra", new ApiKeyCredential(apiKey)));
 ```
 
 ### Anthropic (Claude)
@@ -48,8 +48,19 @@ dotnet add package Ananke.Orchestration.Anthropic
 ```csharp
 using Ananke.Orchestration.Anthropic;
 
-IStreamingAgentModel model = AnthropicAgentModel.Create(apiKey, "claude-sonnet-4-20250514");
+IStreamingAgentModel model = AnthropicAgentModel.Create(apiKey, "claude-sonnet-5-5");
 ```
+
+A long context sent again on every call, such as the same documents for each question, can be read from Anthropic's
+prompt cache instead of billed in full each time. Turn it on when creating the model; it is off by default:
+
+```csharp
+var cached = new AnthropicAgentModel(new AnthropicClient(new ClientOptions { ApiKey = apiKey }),
+    "claude-sonnet-5-5", promptCaching: true);
+```
+
+Each request then asks for Anthropic's automatic caching. A reply's `Usage` counts the tokens read from the cache in
+`CachedInputTokens` and those written to it in `CacheWriteTokens`, both part of `InputTokens`.
 
 ### Google Gemini
 
@@ -148,6 +159,11 @@ record GatherResult { public string Summary { get; init; } = ""; }
 record AnalysisResult { public string Insight { get; init; } = ""; }
 ```
 
+`WithReasoningEffort(ReasoningEffort.Low)` (or `Medium`, `High`) sets how hard the model reasons on every call the job
+makes (`AgentRequest.ReasoningEffort`); left unset, the provider's default applies. The Anthropic, OpenAI and Gemini
+adapters each send it as their provider's own setting, a level the model doesn't take is refused by the provider, and
+`A2AAgentModel` refuses a request that sets it.
+
 ### Structured Output
 
 The second type parameter (`GatherResult`, `AnalysisResult`) tells the agent to
@@ -163,7 +179,7 @@ Route requests to the best model based on capabilities, cost, and intelligence:
 ```csharp
 var miniProfile = new ModelProfile
 {
-    Name = "gpt-4.1-mini",
+    Name = "gpt-5.6-terra",
     Model = miniModel,
     Capabilities = ModelCapability.TextGeneration | ModelCapability.ToolCalling
                  | ModelCapability.StructuredOutput | ModelCapability.LargeContext,
@@ -175,7 +191,7 @@ var miniProfile = new ModelProfile
 
 var fullProfile = new ModelProfile
 {
-    Name = "gpt-4.1",
+    Name = "gpt-5.6-sol",
     Model = fullModel,
     Capabilities = ModelCapability.TextGeneration | ModelCapability.CodeGeneration
                  | ModelCapability.Reasoning | ModelCapability.ToolCalling
@@ -194,14 +210,14 @@ var router = new CapabilityModelRouter(RoutingStrategy.CheapestFit)
 ### Routing by Capabilities
 
 ```csharp
-// Simple text → routes to gpt-4.1-mini (cheaper, meets requirements)
+// Simple text → routes to gpt-5.6-terra (cheaper, meets requirements)
 var simpleModel = router.Select(new AgentRequest
 {
     SystemPrompt = "You are a concise assistant.",
     Messages = [AgentMessage.User("Explain hash tables in one sentence.")]
 });
 
-// Reasoning → routes to gpt-4.1 (higher intelligence tier)
+// Reasoning → routes to gpt-5.6-sol (higher intelligence tier)
 var reasoningModel = router.Select(new AgentRequest
 {
     SystemPrompt = "You are a senior architect.",

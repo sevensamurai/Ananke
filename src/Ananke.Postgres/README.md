@@ -75,10 +75,11 @@ var both = await store.SearchAsync("Which library is Core.Identity built on?", n
   removes nothing.
 - **One embedder per table.** The table is stamped with the embedder's `Identity` and vector length in
   `ananke_embedders`; a store whose embedder differs is refused, naming both.
-- **Created on first use:** the `vector` extension, the table and its indexes, and `<table>_lexemes` with its
-  trigger function and triggers. The role needs the rights to create them, or they must already exist. A table made
-  by an earlier version gets its lexeme counts, from `ts_stat`, the first time a store opens it; writers wait while
-  they are filled.
+- **Created on first use:** the `vector` extension, the table and its indexes, the column `tsv_length` (each row's
+  length, for BM25) with its function `<table>_length`, and `<table>_lexemes` with its trigger function and triggers.
+  The role needs the rights to create them, or they must already exist. A table made by an earlier version gets its
+  lexeme counts, from `ts_stat`, and its `tsv_length` column, which rewrites the table and rebuilds its indexes, the
+  first time a store opens it; reads and writes wait while they are filled.
 
 ## Options
 

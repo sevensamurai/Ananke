@@ -36,6 +36,11 @@
   </Folder>
 
 
+  <Folder Name="/benchmarks/">
+    <Project Path="benchmarks/knowledge/Knowledge.Bench.csproj" />
+  </Folder>
+
+
   <!-- Tests -->
   <Folder Name="/tests/">
     <Project Path="tests/Ananke.Abstractions.Tests/Ananke.Abstractions.Tests.csproj" />
@@ -60,6 +65,7 @@
     <Project Path="tests/Ananke.Skills.Tests/Ananke.Skills.Tests.csproj" />
     <Project Path="tests/Ananke.StateMachine.Tests/Ananke.StateMachine.Tests.csproj" />
     <Project Path="tests/Ananke.TestHelpers/Ananke.TestHelpers.csproj" />
+    <Project Path="tests/Knowledge.Bench.Tests/Knowledge.Bench.Tests.csproj" />
     <Project Path="tests/nnke.Tests/nnke.Tests.csproj" />
   </Folder>
 

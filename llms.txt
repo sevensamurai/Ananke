@@ -5,12 +5,12 @@
 ## Getting Started
 
 - [Installation & First Workflow](docs/guides/01-getting-started.md): Install packages, build a workflow, make your first LLM call
-- [Learning Path](docs/learning.md): Numbered guide sequence, topic index, demo cross-references
+- [Learning Path](docs/learning-path.md): Numbered guide sequence, topic index, demo cross-references
 
 ## Guides
 
 - [Workflows](docs/guides/02-workflows.md): `Workflow<TState>` builder, `Job`, `Then`, `Fork`, `Join`, `SubFlow`, `Decide`, `DecideWithAgent`, event streaming
-- [Agents](docs/guides/03-agents.md): `AgentJob`, OpenAI / Anthropic / Google / local providers, structured output, `ModelCapability`, multimodal messages
+- [Agents](docs/guides/03-agents.md): `AgentJob`, OpenAI / Anthropic / Google / local providers, Anthropic prompt caching, reasoning effort (`WithReasoningEffort`), structured output, `ModelCapability`, multimodal messages
 - [Tools](docs/guides/04-tools.md): `ToolKit`, typed parameters, `ToolResult.Ok` / `ToolResult.Error`, effective descriptions
 - [Streaming Chat](docs/guides/05-streaming-chat.md): `StreamingChatWorkflow`, `ChatSession<S,T>`, SSE endpoints, web UI integration
 - [Long-Term Memory](docs/guides/06-memory.md): Knowledge pipeline (extract → chunk → embed → store), `KnowledgeBase`, catalog, time-decay reranking
@@ -21,7 +21,7 @@
 - [Advanced Agent Features](docs/guides/11-advanced-agents.md): Response caching, resilient retries, decorator composition, local LLM endpoints
 - [MCP & Interop](docs/guides/12-mcp-and-interop.md): Expose tools/workflows as MCP server, consume external MCP tools, A2A protocol
 - [Design Tooling](docs/guides/13-design-tooling.md): Text DSL, YAML manifests, `WorkflowScaffold`, Mermaid diagram export, `nnke` CLI
-- [Testing](docs/guides/14-testing.md): In-memory implementations, `SimulatedModel`, zero-config integration tests
+- [Testing](docs/guides/14-testing.md): In-memory implementations, `SimulatedAgentModel`, zero-config integration tests
 - [Empirical Memory](docs/guides/15-empirical-memory.md): `IEmpiricalMemory`, patterns / skills / heuristics, confidence tracking, `QdrantEmpiricalMemory`
 - [Empirical Memory Tuning](docs/guides/15a-empirical-memory-tuning.md): `AffectOptions`, `OfflineLearnerOptions`, domain-specific configuration
 - [Agentic Patterns](docs/guides/16-agentic-patterns.md): `AgenticPattern.ReviewCritique`, `IterativeRefinement`, `Router`, `Handoff`
@@ -37,6 +37,7 @@
 - [Advanced Agent Features Reference](docs/reference/advanced-agent-features.md): Decorator API, cache/retry configuration
 - [Experimental APIs](docs/reference/experimental-apis.md): `ANNKEEXP001` (the plan tier), `ANNKEEXP002` (OpenAI credential overloads), how to suppress
 - [Model Deprecations](docs/reference/model-deprecations.md): model lifecycle stages and the `ANNKE001`–`ANNKE003` build diagnostics
+- [Knowledge Benchmarks](docs/benchmarks.md): the knowledge layer on MultiHop-RAG (beside Cognee), MuSiQue and BEIR SciFact, with settings, costs, limits and how to run each again
 
 ## CLI Tooling (`nnke`)
 
@@ -72,5 +73,4 @@ The `nnke` .NET global tool (`src/nnke`) provides scaffolding, validation, and s
 ## About
 
 - [Background](docs/about/background.md): Why the name Ananke, design philosophy
-- [Framework Comparison](docs/about/framework-comparison.md): Ananke vs LangChain/Graph, AutoGen, Semantic Kernel, CrewAI
 - [FAQ](docs/faq.md): Common questions and troubleshooting

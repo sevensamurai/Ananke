@@ -210,4 +210,21 @@ public class StreamingChatToolDispatchTests
         execution.Status.ShouldBe(ExecutionStatus.Completed);
         execution.State.FullText.ShouldBe("done");
     }
+
+    [Test]
+    public async Task StreamingChat_MalformedToolCallWithoutToolKit_AnsweredWithTheArgumentError()
+    {
+        var model = new ScriptedAgentModel(
+            ScriptedAgentModel.Call("c1", "ping", "{not json"),
+            ScriptedAgentModel.Say("done"));
+
+        var execution = await StreamingChatWorkflow.Create("chat", model)
+            .Build()
+            .RunAsync(new StreamingChatState { Messages = [AgentMessage.User("hi")] });
+
+        execution.Status.ShouldBe(ExecutionStatus.Completed);
+        execution.State.FullText.ShouldBe("done");
+        model.Requests[1].Messages.Last(m => m.Role == AgentRole.Tool).Content!
+            .ShouldContain("Invalid JSON arguments for 'ping'");
+    }
 }

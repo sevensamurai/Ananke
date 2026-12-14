@@ -103,15 +103,23 @@ This enables **two-phase discovery**: the agent first discovers which documents 
 Both collections are created automatically on first use with cosine distance.
 
 A point's id is a UUID derived from the document id; the document id itself is kept in an `_id` payload field and
-returned as `KnowledgeChunk.Id`. A point written before 0.9.3 has no `_id` and is returned with its point id.
+returned as `KnowledgeChunk.Id`. A point written before 0.9.3 has no `_id` and is returned with its point id. A hash
+of the metadata is kept in a `_metadata_hash` payload field, never returned in `KnowledgeChunk.Metadata`;
+`UpdateMetadataAsync` reads the point and replaces its payload in one write, while its text, metadata and that hash are
+as read. Metadata keys
+`_text`, `_id` and `_metadata_hash` are not stored.
 
 **Lists and browsing are ordered by Qdrant.** `QdrantKnowledgeStore.ListAsync` with a `KnowledgeDateOrder` creates a
 datetime payload index on the order's key the first time it is asked, scrolls with `order_by` on it, newest first, and
-adds the points without a date after; without an order it scrolls by point id. Qdrant's index reads a few values
-other than ISO 8601 dates as dates (`2026-03-04 10:00:00`, `2026-3-4`), which the other stores list as undated:
-`KnowledgeDateOrder` names them. `QdrantKnowledgeCatalog` creates an
+adds the points without a date after; without an order it scrolls by point id. A value Qdrant's index reads as a
+date and `KnowledgeDateOrder.ReadDate` doesn't (`2026-03-04 10:00:00`, `2026-3-4`) is listed as undated, as in the
+other stores; the one left is a time without seconds followed by an offset (`2026-03-04T10:00Z`), which the index reads
+as no date and the other stores date: `KnowledgeDateOrder` says so. `QdrantKnowledgeCatalog` creates an
 integer payload index on `effective_at` the first time it browses by it, on a collection made earlier too, and `BrowseAsync` scrolls with `order_by` on
-`indexed_at` or `effective_at`, so with more entries than its limit it returns the newest.
+`indexed_at` or `effective_at`, so with more entries than its limit it returns the newest. It
+creates a full-text index on `replaces` the first time `GetReplacingAsync` is asked, on a collection made earlier too.
+With a client that may only read it makes neither: `GetReplacingAsync` works without its index, and browsing by
+`effective_at` needs the index made before.
 
 ## Configuration
 

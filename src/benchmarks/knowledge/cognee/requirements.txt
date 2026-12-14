@@ -1,0 +1,2 @@
+# Cognee as the MultiHop-RAG comparison ran it. Install into a virtual environment of its own (see ../README.md).
+cognee==1.6.12

@@ -31,8 +31,13 @@ namespace Ananke.Abstractions.Agents;
 /// error</b> — stronger than a runtime catalog lookup, which returns a string no analyzer can
 /// inspect. A star moved to a <b>Legacy</b> model does not break the build (Legacy carries no
 /// <see cref="ObsoleteAttribute"/>); <c>StarredModelTests</c> covers that gap. The choice cannot be
-/// derived from <c>ModelCatalog</c>'s tiers — <c>claude-opus-5-5</c> and <c>claude-fable-5-1</c> are
+/// derived from <c>ModelCatalog</c>'s tiers — <c>claude-opus-5-5</c> and <c>claude-fable-5-2</c> are
 /// identical on both intelligence and speed — so it is recorded here on purpose.
+/// </para>
+/// <para>
+/// Every public <see langword="const"/> string in a provider class is a model id (or the
+/// <c>Starred</c> alias of one): the design-time <c>ModelCatalog</c> reads them all as its known
+/// models.
 /// </para>
 /// </remarks>
 public static class Models
@@ -175,7 +180,7 @@ public static class Models
         /// <summary>Claude Sonnet 4.6 — legacy, balanced performance and speed, still fully supported.</summary>
         public const string Sonnet46 = "claude-sonnet-4-6";
 
-        /// <summary>Claude Haiku 4.5 — current generation, fastest, most compact.</summary>
+        /// <summary>Claude Haiku 4.5 — legacy, fast and compact, still fully supported.</summary>
         public const string Haiku45 = "claude-haiku-4-5";
 
         /// <summary>Claude Sonnet 5 — legacy, balanced performance and speed, still fully supported.</summary>
@@ -193,8 +198,14 @@ public static class Models
         /// <summary>Claude Opus 5.5 — current generation, long-running agentic coding and knowledge work.</summary>
         public const string Opus55 = "claude-opus-5-5";
 
-        /// <summary>Claude Fable 5.1 — current generation, demanding reasoning and long-horizon agentic work.</summary>
+        /// <summary>Claude Fable 5.1 — legacy, demanding reasoning and long-horizon agentic work, still fully supported.</summary>
         public const string Fable51 = "claude-fable-5-1";
+
+        /// <summary>Claude Haiku 5.5 — current generation, fastest, for high-volume and latency-sensitive work.</summary>
+        public const string Haiku55 = "claude-haiku-5-5";
+
+        /// <summary>Claude Fable 5.2 — current generation, Anthropic's most capable widely released model.</summary>
+        public const string Fable52 = "claude-fable-5-2";
 
         /// <summary>The Anthropic model Ananke suggests by default — see the <see cref="Models"/> remarks.</summary>
         public const string Starred = Sonnet55;

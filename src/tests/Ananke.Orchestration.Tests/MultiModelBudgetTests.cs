@@ -7,6 +7,7 @@ using Ananke.Orchestration.Agents.Context;
 using Ananke.Orchestration.Agents.Middleware;
 using Ananke.Orchestration.Agents.Routing;
 using Ananke.Orchestration.Jobs;
+using Ananke.Orchestration.Usage;
 using Shouldly;
 
 namespace Ananke.Orchestration.Tests;
@@ -360,6 +361,50 @@ public class MultiModelBudgetTests
         exec.CumulativeUsage.InputTokens.ShouldBe(1000);
     }
 
+    [Test]
+    public async Task GenerateStreamAsync_ARouterBufferingANonStreamingModel_ReportsTheRoutersCostOnce()
+    {
+        var request = new AgentRequest { Messages = [AgentMessage.User("test")] };
+        var router = PricedRouter(new CostAwareModel(inputTokens: 1000, outputTokens: 500));
+
+        var generated = new InMemoryUsageRecorder();
+        using (UsageRecording.BeginScope(generated))
+            await router.GenerateAsync(request);
+
+        var streamed = new InMemoryUsageRecorder();
+        using (UsageRecording.BeginScope(streamed))
+            await DrainAsync((IStreamingAgentModel)router, request);
+
+        // 1000 input at 0.001 per 1K plus 500 output at 0.003 per 1K.
+        (await generated.ReadAsync()).AccumulatedCost.ShouldBe(0.0025m);
+        (await streamed.ReadAsync()).ShouldBe(await generated.ReadAsync());
+    }
+
+    [Test]
+    public async Task GenerateStreamAsync_ARouterBufferingAReplyWithNoUsage_ReportsNothing()
+    {
+        var recorder = new InMemoryUsageRecorder();
+        using (UsageRecording.BeginScope(recorder))
+            await DrainAsync((IStreamingAgentModel)PricedRouter(new FakeModel()),
+                new AgentRequest { Messages = [AgentMessage.User("test")] });
+
+        (await recorder.ReadAsync()).ShouldBe(UsageSnapshot.Empty);
+    }
+
+    [Test]
+    public async Task GenerateStreamAsync_ARouterWithNoCostResolverBuffering_ReportsNothing()
+    {
+        var routed = (IStreamingAgentModel)new ModelRouter()
+            .Otherwise(new CostAwareModel(inputTokens: 1000, outputTokens: 500))
+            .ToAgentModel();
+
+        var recorder = new InMemoryUsageRecorder();
+        using (UsageRecording.BeginScope(recorder))
+            await DrainAsync(routed, new AgentRequest { Messages = [AgentMessage.User("test")] });
+
+        (await recorder.ReadAsync()).ShouldBe(UsageSnapshot.Empty);
+    }
+
     // ── WithBudget(maxCost) overload validation ─────────────────
 
     [Test]
@@ -431,6 +476,24 @@ public class MultiModelBudgetTests
     private record MultiResponse
     {
         public string? Answer { get; init; }
+    }
+
+    private static IAgentModel PricedRouter(IAgentModel model) =>
+        new CapabilityModelRouter()
+            .AddModel(new ModelProfile
+            {
+                Name = "routed",
+                Model = model,
+                Capabilities = ModelCapability.TextGeneration,
+                CostPer1KInputTokens = 0.001m,
+                CostPer1KOutputTokens = 0.003m
+            }).ToAgentModel();
+
+    private static async Task DrainAsync(IStreamingAgentModel model, AgentRequest request)
+    {
+        await foreach (var _ in model.GenerateStreamAsync(request))
+        {
+        }
     }
 
     private sealed class FakeModel : IAgentModel

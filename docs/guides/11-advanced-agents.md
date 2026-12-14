@@ -32,7 +32,7 @@ var lmStudio = OpenAIChatAgentModel.Create(
 
 // Azure OpenAI
 var azure = OpenAIChatAgentModel.Create(
-    apiKey: azureKey, model: "gpt-4.1-mini",
+    apiKey: azureKey, model: "gpt-5.6-terra",
     endpoint: new Uri("https://my-resource.openai.azure.com/"));
 ```
 
@@ -58,7 +58,7 @@ models:
     endpoint: http://localhost:11434/v1
   cloud:
     provider: openai
-    model: gpt-4.1-mini
+    model: gpt-5.6-terra
     # no endpoint = default OpenAI API
 ```
 
@@ -83,10 +83,11 @@ var response = await model.GenerateAsync(request);
 
 | Aspect | Detail |
 |---|---|
-| **Cache key** | SHA256 of SystemPrompt + Messages + Tools + ResponseFormat |
+| **Cache key** | SHA256 of SystemPrompt + Messages + Tools + ResponseFormat + MaxOutputTokens + ReasoningEffort + the request's own fields |
+| **Usage of a hit** | Zero tokens and a cost of zero: no provider was called, so a hit is charged to no `SpendingLimit` or budget (it still counts as a call) |
 | **TTL** | Stored with the response and set as the key's expiry; expired entries are treated as misses and dropped by the store |
 | **Tool-call responses** | Never cached (depend on external state) |
-| **Streaming** | Cache hits replay as a single chunk — SSE consumers work unchanged |
+| **Streaming** | Cache hits replay as a single chunk — SSE consumers work unchanged; a streamed reply is stored before its completed chunk is handed on, so a model wrapped in `.Streamed()` caches too |
 
 ---
 
@@ -287,6 +288,10 @@ var extractor = model.WithSpendingLimit(limit).WithCallTimeout(TimeSpan.FromMinu
 - Every model wrapped with the same `SpendingLimit` spends from it.
 - Cost is what the provider reports, or the tokens priced at `fallbackRates`; a call with neither is counted in
   `UnpricedCalls`, which a cost limit can't see.
+- Input tokens read from or written to a provider's prompt cache are priced at the rates' `cachedInput` and
+  `cacheWrite` rates where they are set, and at the input rate where they are not. A catalog template adds its
+  provider's cache rates to rates you give it:
+  `ModelCatalog.Anthropic.ClaudeOpus5_5.WithCacheRates(ModelCostRates.PerMillion(input: 4m, output: 20m))`.
 - `maxCappedReplies` counts replies cut at their output limit (`AgentStopReason.MaxTokens`): a model writing until it
   is stopped, such as one repeating a schema it can't keep to, is stopped after a few.
 - Once a limit is reached, the **next** call is refused with `SpendingLimitExceededException`, which is terminal and
@@ -299,7 +304,7 @@ Recommended order — resilience inside, caching outside:
 
 ```csharp
 // 1. Provider
-IStreamingAgentModel openAi = OpenAIChatAgentModel.Create(apiKey, "gpt-4.1-mini");
+IStreamingAgentModel openAi = OpenAIChatAgentModel.Create(apiKey, "gpt-5.6-terra");
 
 // 2. Add retry (innermost)
 var resilient = ResilientAgentModel.Create(openAi);

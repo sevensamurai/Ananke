@@ -15,13 +15,21 @@ public class LinkedDocumentReaderTests
 
     private static KnowledgeDocument Chunk(string source, int i, string? date = null, params string[] links)
     {
-        var metadata = new Dictionary<string, string> { ["source"] = source };
+        var metadata = new Dictionary<string, string> { ["source"] = source, [DocumentHeaderOptions.DocumentChunkKey] = "true" };
         if (date is not null)
             metadata[DocumentHeaderOptions.EffectiveAtKey] = $"{date}T00:00:00.0000000+00:00";
         foreach (var link in links)
             metadata[HyperlinkOptions.KeyFor(link)] = $"{HyperlinkOptions.DocumentKind}:{link}";
         return new KnowledgeDocument { Id = $"{source}:chunk:{i}", Text = $"{source} {i}", Metadata = metadata };
     }
+
+    /// <summary>Something a host stored under <paramref name="source"/> that isn't one of its chunks.</summary>
+    private static KnowledgeDocument Note(string source, string key, string value) => new()
+    {
+        Id = $"{source}:note",
+        Text = $"a note on {source}",
+        Metadata = new Dictionary<string, string> { ["source"] = source, [key] = value },
+    };
 
     private static async Task<InMemoryKnowledgeStore> StoreAsync()
     {
@@ -72,6 +80,50 @@ public class LinkedDocumentReaderTests
         linked[0].IndexedAt.ShouldBe(Indexed);
         linked[1].Source.ShouldBe("findings/audit.md");
         linked[1].IndexedAt.ShouldBeNull();
+    }
+
+    [TestCase("03/04/2026", null)]
+    [TestCase("today", null)]
+    [TestCase("2026-03-04", "2026-03-04T00:00:00Z")]
+    [TestCase("2026-03-04T10:00:00Z", "2026-03-04T10:00:00Z")]
+    public async Task ListAsync_ALinkedDocumentsEffectiveAt_IsADateOnlyAsTheListingReadsOne(string value, string? expected)
+    {
+        var store = new InMemoryKnowledgeStore(new InMemoryEmbedder());
+        var linked = new KnowledgeDocument
+        {
+            Id = "findings/tokens.md:chunk:0",
+            Text = "tokens",
+            Metadata = new Dictionary<string, string>
+            {
+                ["source"] = "findings/tokens.md",
+                [DocumentHeaderOptions.DocumentChunkKey] = "true",
+                [DocumentHeaderOptions.EffectiveAtKey] = value,
+            },
+        };
+        await store.UpsertAsync([Chunk("plans/oauth.md", 0, null, "findings/tokens.md"), linked]);
+
+        var listed = await new LinkedDocumentReader(store).ListAsync("plans/oauth.md");
+
+        listed.Single().EffectiveAt.ShouldBe(expected is null ? null : DateTimeOffset.Parse(expected, System.Globalization.CultureInfo.InvariantCulture));
+    }
+
+    [Test]
+    public async Task ListAsync_ANoteStoredUnderASource_IsNotRead()
+    {
+        var store = await StoreAsync();
+        await store.UpsertAsync(
+        [
+            Note("plans/oauth.md", HyperlinkOptions.KeyFor("findings/noted.md"), $"{HyperlinkOptions.DocumentKind}:findings/noted.md"),
+            Note("findings/unindexed.md", DocumentHeaderOptions.EffectiveAtKey, "2026-12-01T00:00:00.0000000+00:00"),
+            Chunk("plans/other.md", 1, null, "findings/unindexed.md"),
+        ]);
+        var reader = new LinkedDocumentReader(store);
+
+        (await reader.ListAsync("plans/oauth.md")).Select(d => d.Source)
+            .ShouldBe(["findings/audit.md", "findings/tokens.md", "findings/missing.md"]);
+        var unindexed = (await reader.ListAsync("plans/other.md")).ShouldHaveSingleItem();
+        unindexed.Indexed.ShouldBeFalse();
+        unindexed.EffectiveAt.ShouldBeNull();
     }
 
     [Test]

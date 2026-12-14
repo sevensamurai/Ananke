@@ -33,7 +33,7 @@ var lmStudio = OpenAIChatAgentModel.Create(
 // Azure OpenAI
 var azure = OpenAIChatAgentModel.Create(
     apiKey: azureKey,
-    model: "gpt-4.1-mini",
+    model: "gpt-5.6-terra",
     endpoint: new Uri("https://my-resource.openai.azure.com/"));
 
 // Use exactly like any IStreamingAgentModel
@@ -51,7 +51,7 @@ models:
 
   cloud:
     provider: openai
-    model: gpt-4.1-mini
+    model: gpt-5.6-terra
     # no endpoint = default OpenAI API
 ```
 
@@ -148,7 +148,9 @@ unchanged.
 
 | Aspect | Detail |
 |---|---|
-| **Cache key** | SHA256 hash of `SystemPrompt` + `Messages` + `Tools` + `ResponseFormat`. `Metadata` and `StoreCompletions` are excluded (they don't affect model output). |
+| **Cache key** | SHA256 hash of `SystemPrompt` + `Messages` + `Tools` + `ResponseFormat` + `MaxOutputTokens` + `ReasoningEffort` + the request's own fields (and the model's `cacheScope`). `Metadata` and `StoreCompletions` are excluded (they don't affect model output). |
+| **Usage of a hit** | A response served from the cache reports zero usage, no tokens and a cost of zero, so it is charged to no `SpendingLimit` or budget; what is stored keeps the usage the provider reported on the first call. |
+| **Streaming** | A streamed reply is stored before its completed chunk is handed on, so a caller that stops reading there (`.Streamed()`) still caches it; a stream abandoned before its completed response caches nothing. |
 | **TTL** | Stored alongside the response as an `ExpiresAt` timestamp. The same TTL is set as the key's expiry, so the store drops expired entries itself; one read after expiry is a miss and is cleaned up. |
 | **Tool-call responses** | Never cached. Responses where `RequiresAction == true` are always fetched fresh, because tool results depend on external state. |
 | **Key prefix** | Defaults to `"ananke:llm-cache"`. Configurable via the `keyPrefix` constructor parameter for multi-tenant or multi-model isolation. |
@@ -262,7 +264,7 @@ The recommended order is resilience on the inside, caching on the outside:
 
 ```csharp
 // 1. Start with the provider (local or cloud)
-IStreamingAgentModel openAi = OpenAIChatAgentModel.Create(apiKey, "gpt-4.1-mini");
+IStreamingAgentModel openAi = OpenAIChatAgentModel.Create(apiKey, "gpt-5.6-terra");
 
 // 2. Add retry (innermost -- retries happen before caching)
 var resilient = ResilientAgentModel.Create(openAi);
@@ -289,7 +291,7 @@ Both decorators work with model routing. Wrap each model individually:
 
 ```csharp
 var miniModel = new CachingAgentModel(
-    ResilientAgentModel.Create(OpenAIChatAgentModel.Create(apiKey, "gpt-4.1-mini")),
+    ResilientAgentModel.Create(OpenAIChatAgentModel.Create(apiKey, "gpt-5.6-terra")),
     redisAdapter, TimeSpan.FromMinutes(10));
 
 var localModel = new CachingAgentModel(
@@ -298,7 +300,7 @@ var localModel = new CachingAgentModel(
     redisAdapter, TimeSpan.FromMinutes(30));
 
 var router = new CapabilityModelRouter(RoutingStrategy.CheapestFit)
-    .AddModel(new ModelProfile { Name = "gpt-4.1-mini", Model = miniModel, /* ... */ })
+    .AddModel(new ModelProfile { Name = "gpt-5.6-terra", Model = miniModel, /* ... */ })
     .AddModel(new ModelProfile { Name = "llama3.2",     Model = localModel, /* ... */ });
 ```
 

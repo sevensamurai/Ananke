@@ -187,8 +187,8 @@ internal sealed partial class PostgresSchema(NpgsqlDataSource dataSource, IEmbed
     // Postgres cuts identifiers at 63 bytes, and CREATE ... IF NOT EXISTS then skips a name cut to one that exists.
     private const int MaxIdentifierLength = 63;
 
-    // The store adds "_lexemes" and "_lexemes_count" to the table's name; a longer name would make them collide with
-    // each other or with the table.
+    // The store adds "_lexemes", "_lexemes_count" and "_length" to the table's name; a longer name would make them
+    // collide with each other or with the table.
     private const int MaxTableNameLength = 49;
 
     // The longest suffix IndexName is given; index names hold the schema too.

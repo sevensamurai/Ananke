@@ -141,7 +141,7 @@ public sealed class OpenAIChatAgentModel(ChatClient client) : IStreamingAgentMod
         }
         // The provider asked for something specific; give it that and try once more. See
         // SilenceReasoning for why this is a retry rather than a rule applied up front.
-        catch (ClientResultException ex) when (AsksForSilentReasoning(ex))
+        catch (ClientResultException ex) when (!ChoosesReasoningEffort(request) && AsksForSilentReasoning(ex))
         {
             SilenceReasoning(options);
             result = await _client.CompleteChatAsync(messages, options, ct);
@@ -189,7 +189,7 @@ public sealed class OpenAIChatAgentModel(ChatClient client) : IStreamingAgentMod
 
         // Established separately, because the same rejection arrives here — on the first chunk — and
         // an iterator cannot yield from inside a try/catch. Same fix, same one retry.
-        var updates = await EstablishStreamAsync(messages, options, ct).ConfigureAwait(false);
+        var updates = await EstablishStreamAsync(messages, options, !ChoosesReasoningEffort(request), ct).ConfigureAwait(false);
 
         await foreach (var update in updates)
         {
@@ -393,7 +393,7 @@ public sealed class OpenAIChatAgentModel(ChatClient client) : IStreamingAgentMod
     /// the iterator to walk.
     /// </remarks>
     private async Task<IAsyncEnumerable<StreamingChatCompletionUpdate>> EstablishStreamAsync(
-        List<ChatMessage> messages, ChatCompletionOptions options, CancellationToken ct)
+        List<ChatMessage> messages, ChatCompletionOptions options, bool mayRetry, CancellationToken ct)
     {
         var updates = _client.CompleteChatStreamingAsync(messages, options, ct);
         var enumerator = updates.GetAsyncEnumerator(ct);
@@ -405,7 +405,7 @@ public sealed class OpenAIChatAgentModel(ChatClient client) : IStreamingAgentMod
 
             return Prepend(enumerator.Current, enumerator);
         }
-        catch (ClientResultException ex) when (AsksForSilentReasoning(ex))
+        catch (ClientResultException ex) when (mayRetry && AsksForSilentReasoning(ex))
         {
             await enumerator.DisposeAsync().ConfigureAwait(false);
             SilenceReasoning(options);
@@ -461,7 +461,24 @@ public sealed class OpenAIChatAgentModel(ChatClient client) : IStreamingAgentMod
         && ex.Message.Contains("'none'", StringComparison.Ordinal);
 
     /// <summary>
-    /// Sets the effort the service just asked for, on the retry only.
+    /// Whether <paramref name="request"/> goes out with an effort it chose: its
+    /// <see cref="AgentRequest.ReasoningEffort"/>, or a <c>reasoning_effort</c> field of the model's or the request's
+    /// own. Such a request gets the service's rejection as it is, not the retry with <c>none</c>, which the field
+    /// would also overwrite.
+    /// </summary>
+    private bool ChoosesReasoningEffort(AgentRequest request) =>
+        request.ReasoningEffort is not null
+        || RequestFields.ContainsKey(ReasoningEffortField)
+#pragma warning disable ANNKEEXP003 // a request's own fields are experimental
+        || request.RequestFields?.ContainsKey(ReasoningEffortField) == true;
+#pragma warning restore ANNKEEXP003
+
+    /// <summary>The request's JSON field for the reasoning effort.</summary>
+    private const string ReasoningEffortField = "reasoning_effort";
+
+    /// <summary>
+    /// Sets the effort the service just asked for, on the retry only, and only for a request that chose no effort
+    /// (<see cref="ChoosesReasoningEffort"/>).
     /// </summary>
     /// <remarks>
     /// <b>Not applied up front.</b> Sending it unconditionally is worse than sending nothing: models
@@ -487,6 +504,17 @@ public sealed class OpenAIChatAgentModel(ChatClient client) : IStreamingAgentMod
 
         if (request.MaxOutputTokens is { } maxOutputTokens)
             options.MaxOutputTokenCount = maxOutputTokens;
+
+#pragma warning disable OPENAI001 // ReasoningEffortLevel is experimental in the SDK; the wire field is not
+        if (request.ReasoningEffort is { } effort)
+            options.ReasoningEffortLevel = effort switch
+            {
+                ReasoningEffort.Low => ChatReasoningEffortLevel.Low,
+                ReasoningEffort.Medium => ChatReasoningEffortLevel.Medium,
+                ReasoningEffort.High => ChatReasoningEffortLevel.High,
+                _ => throw new ArgumentOutOfRangeException(nameof(request), effort, "Not a reasoning effort.")
+            };
+#pragma warning restore OPENAI001
 
         if (request.Tools is { Count: > 0 })
         {
@@ -523,6 +551,13 @@ public sealed class OpenAIChatAgentModel(ChatClient client) : IStreamingAgentMod
         foreach (var (name, value) in request.RequestFields ?? new Dictionary<string, JsonNode>())
             fields[FieldName(name, nameof(request))] = BinaryData.FromString(value.ToJsonString());
 #pragma warning restore ANNKEEXP003
+
+        // A field is written over what this adapter sets, so it would replace the effort the request chose.
+        if (request.ReasoningEffort is { } chosen && fields.ContainsKey(ReasoningEffortField))
+            throw new ArgumentException(
+                $"This request sets {nameof(AgentRequest.ReasoningEffort)} to '{chosen}' and also carries a "
+                + $"'{ReasoningEffortField}' field, of the model's or its own: set one of them.",
+                nameof(request));
 
 #pragma warning disable SCME0001 // JsonPatch is experimental in System.ClientModel
         foreach (var (name, value) in fields)

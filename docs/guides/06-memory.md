@@ -7,6 +7,12 @@ time-decay reranking.
 
 **Demo:** [LongTermMemoryDemo](https://github.com/sevensamurai/Ananke/tree/main/src/demos/03-memory-and-knowledge/LongTermMemoryDemo)
 
+**Measured:** [Knowledge Benchmarks](../benchmarks.md) runs this pipeline's keyword, vector and hybrid search, in memory
+and on Postgres, on three public benchmarks. At finding documents, vector search matches the embedder's published
+figure and keyword search is level with BM25 or just below it; at answering from several articles, it is at least as
+good as Cognee, not shown better; on chains one search cannot follow, it is weak. The page says what the figures do not
+show.
+
 ---
 
 ## The Knowledge Pipeline
@@ -19,10 +25,10 @@ Document → Extract → Chunk → Embed → Store → Search
 
 | Component | Interface | What it does |
 |---|---|---|
-| Extractor | `IDocumentExtractor` | Converts raw formats (PDF, Markdown) to normalized Markdown |
+| Extractor | `IDocumentExtractor` | Converts raw formats (PDF, Markdown, plain text) to normalized Markdown |
 | Chunker | `IDocumentChunker` | Splits documents at heading boundaries with configurable overlap |
 | Embedding | `IEmbeddingModel` | Converts text chunks into vector representations |
-| Store | `IKnowledgeStore` | Vector-indexed storage with semantic search |
+| Store | `IKnowledgeStore` | Stores chunks and searches them by embedding, by keyword or both, with metadata filters |
 | Processor | `DocumentProcessor` | Orchestrates the full pipeline |
 
 ---
@@ -53,6 +59,26 @@ var hits = await knowledgeStore.SearchAsync("onboarding process for new engineer
 foreach (var hit in hits)
     Console.WriteLine($"  [{hit.Score:F2}] {hit.Text[..80]}...");
 ```
+
+**A chunk's id** is `{source}:chunk:{hash}`: a hash of its text (before the header line, lower-cased, with
+punctuation and spacing left out), so editing one passage of a document leaves the ids of the others as they are, and
+whatever your code keeps against a chunk id still points at the same passage. A text that occurs twice in a document
+gets its occurrence number on the second id (`{hash}-2`).
+
+**Indexing a source again** replaces the chunks the processor wrote for it, and only those: each carries
+`document_chunk: true` in its metadata (`DocumentHeaderOptions.DocumentChunkKey`), and only chunks of the source carrying
+it are deleted, so anything else your code stores under the same `source` stays. When the store can list
+(`IListableKnowledgeStore`: in-memory, Postgres, Qdrant), a chunk whose text didn't change is not written again: metadata
+keys your code gave it (`UpdateMetadataAsync`) stay, while those the processor writes (`processor_keys` names them) are
+brought up to date; chunks no longer in the document are deleted, and so are chunks indexed before they carried the
+marker (ids `{source}:chunk:0`, `:1`…). A store that can't list has every chunk of the source deleted and written again,
+and keeps those older chunks until you delete them once, by their ids or by `source`.
+`LinkedDocumentReader`, `AutoDescribeAsync` and `DocumentLinkExtractor` read only the chunks carrying the marker too, so
+a note your code stores under a `source` is not read as a passage of the document; chunks indexed without it are not
+read by them until their source is indexed again.
+`CatalogAwareKnowledgeStore` builds and counts a source's catalog entry from those chunks alone once the source has
+any, so upserting or deleting your note leaves the entry as it is; a source with none of them is catalogued from
+everything stored under it, as before.
 
 ---
 
@@ -194,7 +220,12 @@ layout of its own.
   so pass only what may be stored: the superseding lists of a `kep.yaml`, not its authors.
 - **The date field's first date** is written as `effective_at`: `2026-11-02`, `05-Jul-2001`, `July 5, 2001`, or
   `June 2022` (its first day). `ParseDate` replaces the parser. A `CatalogAwareKnowledgeStore` keeps it as the entry's
-  `EffectiveAt`, and time decay ages the document from it.
+  `EffectiveAt`, and time decay ages the document from it. An `effective_at` your own code writes is read the same way
+  by every store and reader (listings, the catalog, `LinkedDocumentReader`, `search_knowledge`): a date only when it is
+  `yyyy-MM-dd`, optionally followed by an ISO 8601 time and offset (`KnowledgeDateOrder.ReadDate`). `03/04/2026` or
+  `today` gives a catalog entry no `EffectiveAt`, comes after the dated chunks in a listing by date, and
+  `search_knowledge` prints it as written. One exception: `QdrantKnowledgeStore` lists by Qdrant's datetime index, which
+  reads a time without seconds followed by an offset (`2026-03-04T10:00Z`) as no date.
 - **`DropSections`** leaves sections out by heading (an *Authors' Addresses*, an attendee list, a template's
   checklist), and **`CleanText`** cleans each section's text (page footers) before chunking and records. The header is
   read before either.
@@ -233,13 +264,14 @@ header's fields, and itself as JSON — `DatedRecordExtractor<Decision>.Read(chu
 `Keep` function applies a rule of yours before anything is stored. A reply that isn't the schema's JSON throws
 `RecordExtractionException`, and the source is left with no records rather than stale ones.
 
-**Records need a store of their own**, never the processor's: each time a document is indexed, the processor deletes
-every chunk of its source in its own store, records included. Setting `Records` to a step that writes to the
+**Records need a store of their own**, never the processor's: there a search would find them among the passages, and a
+`CatalogAwareKnowledgeStore` would take them for the document's chunks. Setting `Records` to a step that writes to the
 processor's store (an extractor or a `DatedRecordWriter`, as its `IDocumentRecords.WritesTo` names them) throws
-`ArgumentException`, also when either side reaches it through a `LinkedKnowledgeStore` or `CatalogAwareKnowledgeStore`.
-Past those two, stores are told apart by reference: two store instances over one table or collection, or a store
-behind another decorator (an `EntityScopedKnowledgeStore`, one of your own), are not told apart, so a second Postgres
-table means a table of its own, not the same table twice.
+`ArgumentException`, also when either side reaches it through a `LinkedKnowledgeStore`, `CatalogAwareKnowledgeStore` or
+`EntityScopedKnowledgeStore` (any `IKnowledgeStoreDecorator`), unless both are scoped to different entities. Past
+those, stores are told apart by reference: two store instances over one table or collection, or a store behind a
+decorator of your own, are not told apart, so a second Postgres table means a table of its own, not the same table
+twice.
 
 **Several record types on one document.** Each record type has its own extractor, with its own schema, instructions
 and model call. To keep them in one store, give each a `RecordType`: its records are stored as
@@ -247,9 +279,11 @@ and model call. To keep them in one store, give each a `RecordType`: its records
 that type's records. Hand the extractors to the processor together as a `CompositeDocumentRecords`, and read each type
 with a reader given the same name. `CompositeDocumentRecords` throws `ArgumentException` for extractors that would
 delete each other's records: one with no `RecordType` beside another extractor on its store, or two with the same
-`RecordType` on one store. A store reached through a `LinkedKnowledgeStore` or `CatalogAwareKnowledgeStore` counts as
-the store they decorate; past that, stores are told apart by reference, so two store instances over one table or
-collection are not told apart: give the extractors the same instance.
+`RecordType` on one store. A store reached through a `LinkedKnowledgeStore`, `CatalogAwareKnowledgeStore` or
+`EntityScopedKnowledgeStore` counts as the store they decorate, so an extractor on an entity-scoped store beside one of
+its `RecordType` on the store it scopes is refused, while two scoped to different entities are not; past that, stores
+are told apart by reference, so two store instances over one table or collection are not told apart: give the
+extractors the same instance.
 
 ```csharp
 public sealed record Question(string Asked, string Owner);
@@ -612,7 +646,7 @@ options.
 
 ## Persistent Store — Qdrant
 
-For production, use Qdrant for persistent, distributed vector storage:
+For persistent, distributed vector storage, use Qdrant:
 
 ```bash
 dotnet add package Ananke.Qdrant
@@ -628,6 +662,9 @@ IKnowledgeStore store = new QdrantKnowledgeStore(
 IKnowledgeCatalog catalog = new QdrantKnowledgeCatalog(
     new QdrantClient("localhost", 6334), embeddingModel);
 ```
+
+`QdrantKnowledgeStore` searches by embedding only (`Dense`); another `SearchMode` throws `NotSupportedException`.
+Keyword and `Hybrid` search need the in-memory or Postgres store.
 
 ---
 

@@ -32,6 +32,7 @@ NuGet
 Mermaid
 Markdown
 GitHub
+BeIR
 
 # --- Doc-only / placeholder identifiers ---
 MyState

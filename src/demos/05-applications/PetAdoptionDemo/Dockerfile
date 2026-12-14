@@ -1,6 +1,6 @@
 # ── Build stage ──────────────────────────────────────────────────────
-# Build context must be the solution root so all ProjectReferences resolve.
-# docker-compose sets: context: ../..
+# Build context must be src/ (the solution root) so all ProjectReferences resolve.
+# docker-compose sets: context: ../../..
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
 
@@ -24,9 +24,14 @@ COPY Ananke.Orchestration.Google/Ananke.Orchestration.Google.csproj   Ananke.Orc
 COPY Ananke.Orchestration.OpenAI/Ananke.Orchestration.OpenAI.csproj   Ananke.Orchestration.OpenAI/
 COPY Ananke.Qdrant/Ananke.Qdrant.csproj                      Ananke.Qdrant/
 COPY Ananke.Redis/Ananke.Redis.csproj                        Ananke.Redis/
-COPY demos/PetAdoptionDemo/PetAdoptionDemo.csproj            demos/PetAdoptionDemo/
+COPY Ananke.Organics/Ananke.Organics.csproj Ananke.Organics/
+COPY Ananke.Orchestration.Knowledge/Ananke.Orchestration.Knowledge.csproj Ananke.Orchestration.Knowledge/
+COPY Ananke.Analyzers/Ananke.Analyzers.csproj Ananke.Analyzers/
+COPY Ananke.Analyzers.CodeFixes/Ananke.Analyzers.CodeFixes.csproj Ananke.Analyzers.CodeFixes/
+COPY Ananke.Orchestration.Analyzers/Ananke.Orchestration.Analyzers.csproj Ananke.Orchestration.Analyzers/
+COPY demos/05-applications/PetAdoptionDemo/PetAdoptionDemo.csproj  demos/05-applications/PetAdoptionDemo/
 
-RUN dotnet restore demos/PetAdoptionDemo/PetAdoptionDemo.csproj
+RUN dotnet restore demos/05-applications/PetAdoptionDemo/PetAdoptionDemo.csproj
 
 # Copy all required source trees
 COPY Ananke.Abstractions/   Ananke.Abstractions/
@@ -42,9 +47,17 @@ COPY Ananke.Orchestration.Google/   Ananke.Orchestration.Google/
 COPY Ananke.Orchestration.OpenAI/   Ananke.Orchestration.OpenAI/
 COPY Ananke.Qdrant/         Ananke.Qdrant/
 COPY Ananke.Redis/          Ananke.Redis/
-COPY demos/PetAdoptionDemo/ demos/PetAdoptionDemo/
+COPY Ananke.Organics/ Ananke.Organics/
+COPY Ananke.Orchestration.Knowledge/ Ananke.Orchestration.Knowledge/
+COPY Ananke.Analyzers/ Ananke.Analyzers/
+COPY Ananke.Analyzers.CodeFixes/ Ananke.Analyzers.CodeFixes/
+COPY Ananke.Orchestration.Analyzers/ Ananke.Orchestration.Analyzers/
+COPY demos/05-applications/PetAdoptionDemo/ demos/05-applications/PetAdoptionDemo/
 
-RUN dotnet publish demos/PetAdoptionDemo/PetAdoptionDemo.csproj \
+# .editorconfig sets the analyzer severities the demo is built under.
+COPY .editorconfig .
+
+RUN dotnet publish demos/05-applications/PetAdoptionDemo/PetAdoptionDemo.csproj \
     -c Release -o /app/publish --no-restore
 
 # ── Runtime stage ─────────────────────────────────────────────────────

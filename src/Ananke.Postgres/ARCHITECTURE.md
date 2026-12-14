@@ -56,6 +56,13 @@ BM25 instead, computed in SQL from counts it keeps:
   tsquery, through the GIN index), or with none rare those holding every lexeme (AND). The tsquery is built from the
   lexemes as they are, quoted, so they aren't read through the configuration a second time. Each matched row is
   scored by BM25 over every query lexeme it holds, with IDF `ln(1 + (N - df + 0.5) / (df + 0.5))`, k1 1.2, b 0.75.
+  Only the row's lexemes among the query's are unnested (`setweight` marks them, `ts_filter` keeps them), and its
+  length is read from `tsv_length`, so a row yields as many SQL rows to score as lexemes it shares with the query, not
+  all of its own (`setweight` and `ts_filter` still read its whole `tsvector`, in C).
+- **`tsv_length`** is each row's length in occurrences, a column generated from `text` by `tsv`'s own expression (read
+  from the table), through the SQL function `<table>_length`, so it changes with the text. `EnsureLengthAsync` adds
+  it, under the schema lock and with no command timeout, to a table that lacks it: a new one, or one made by an
+  earlier version, which adding it rewrites, rebuilding its indexes (the HNSW one included), and fills.
 - The counts are table-wide: a filter narrows the rows matched, not the statistics. So under a filter, a rule that no
   row the filter keeps meets gives way to the next: rare lexemes, then every lexeme, then every lexeme some kept row
   holds (none of them rare by then, so the rare-or-every rule over them is every one), then any lexeme (an `EXISTS` per
@@ -66,8 +73,8 @@ BM25 instead, computed in SQL from counts it keeps:
 
 | Table | Columns | Indexes |
 |---|---|---|
-| store (`ananke_knowledge`) | `id` (key), `text`, `metadata` jsonb, `tsv` (generated from `text`), `embedding` vector(n) | HNSW cosine on `embedding`, GIN on `tsv`, GIN `jsonb_path_ops` on `metadata` |
-| catalog (`ananke_catalog`) | `source` (key), `summary`, `keywords` text[], `category`, `indexed_at`, `chunk_count`, `superseded_by`, `embedding` | HNSW cosine on `embedding` |
+| store (`ananke_knowledge`) | `id` (key), `text`, `metadata` jsonb, `tsv` and `tsv_length` (generated from `text`), `embedding` vector(n) | HNSW cosine on `embedding`, GIN on `tsv`, GIN `jsonb_path_ops` on `metadata` |
+| catalog (`ananke_catalog`) | `source` (key), `summary`, `keywords` text[], `category`, `indexed_at`, `chunk_count`, `superseded_by`, `effective_at`, `replaces` text[], `fields` jsonb, `embedding` | HNSW cosine on `embedding`, GIN on `replaces` |
 | store's lexemes (`ananke_knowledge_lexemes`) | `word` (key; `''` for the totals), `ndoc`, `nentry` | — |
 | `ananke_embedders` | `table_name` (key), `embedder`, `dimensions` | — |
 

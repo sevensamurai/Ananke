@@ -131,7 +131,7 @@ var simpleModel = router.Select(simpleRequest);
 var simpleResponse = await simpleModel.GenerateAsync(simpleRequest);
 Console.WriteLine($"  [Simple]    ? {ModelName(simpleModel)} ? {simpleResponse.Text}");
 
-// 2b — Reasoning request ? metadata bumps requirements, routes to gpt-5.5
+// 2b — Reasoning request ? metadata bumps requirements; gpt-5.4-mini still satisfies them (Reasoning, tier 4), so CheapestFit picks it
 var reasoningRequest = new AgentRequest
 {
     SystemPrompt = "You are a senior software architect.",
@@ -188,7 +188,7 @@ var gatherJob = new AgentJob<ResearchState, GatherResult>
     .MapResult((s, r) => s with { Facts = r.Summary })
     .Build();
 
-// Step 2 — analyze: requires reasoning (full model will be selected)
+// Step 2 — analyze: no extra requirements, so the router picks the cheapest fit (gpt-5.4-mini)
 var analyzeJob = new AgentJob<ResearchState, AnalysisResult>
     .Builder("analyze", router)
     .WithSystemPrompt("""

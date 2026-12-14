@@ -32,7 +32,7 @@ public interface IDocumentRecords
 
     /// <summary>
     /// Every store this step writes to, deletes from or marks records in. <see cref="DocumentProcessor"/> refuses a step
-    /// that writes to its own store, where each indexing deletes every chunk of the source, records included.
+    /// that writes to its own store, where a search would find the records among the passages.
     /// </summary>
     IReadOnlyList<IKnowledgeStore> WritesTo { get; }
 }
