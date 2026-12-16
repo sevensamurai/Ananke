@@ -7,7 +7,7 @@ internal static class UnknownTools
 {
     /// <summary>
     /// Reports the call to <paramref name="observer"/> and the metric, and returns the error the model
-    /// is answered with.
+    /// is answered with: not retryable, since calling the tool again cannot succeed.
     /// </summary>
     internal static async Task<ToolResult> ReportAsync(
         IHallucinationObserver? observer,
@@ -35,7 +35,7 @@ internal static class UnknownTools
             new KeyValuePair<string, object?>("kit", kitName ?? string.Empty),
             new KeyValuePair<string, object?>("requested_name", requestedName));
 
-        return ToolResult.Error(
+        return ToolResult.Fatal(
             $"Unknown tool '{requestedName}': this tool is not registered. Do not call it again.");
     }
 }

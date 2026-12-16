@@ -76,6 +76,25 @@ public class MultiModelBudgetTests
     }
 
     [Test]
+    public void ModelProfile_GetCostRates_BlendedWithCacheRates_KeepsTheCacheRates()
+    {
+        var profile = new ModelProfile
+        {
+            Name = Models.Anthropic.Haiku55,
+            Model = new FakeModel(),
+            CostPer1KTokens = 0.15m,
+            CostPer1KCachedInputTokens = 0.015m,
+            CostPer1KCacheWriteTokens = 0.1875m
+        };
+
+        var rates = profile.GetCostRates();
+        rates.CostPer1KInputTokens.ShouldBe(0.15m);
+        rates.CostPer1KOutputTokens.ShouldBe(0.15m);
+        rates.CostPer1KCachedInputTokens.ShouldBe(0.015m);
+        rates.CostPer1KCacheWriteTokens.ShouldBe(0.1875m);
+    }
+
+    [Test]
     public void ModelProfile_GetCostRates_LocalModel_ReturnsZero()
     {
         var profile = new ModelProfile
@@ -405,6 +424,50 @@ public class MultiModelBudgetTests
         (await recorder.ReadAsync()).ShouldBe(UsageSnapshot.Empty);
     }
 
+    [Test]
+    public async Task ARouterOverAnotherPricedRouter_ReportsOneCostPerCall()
+    {
+        var request = new AgentRequest { Messages = [AgentMessage.User("test")] };
+        // The outer router's rates are ten times the inner one's: a second report would add 0.025.
+        var nested = (IStreamingAgentModel)PricedRouter(PricedRouter(new CostAwareModel(1000, 500)), costScale: 10m);
+        var nestedStreaming = (IStreamingAgentModel)PricedRouter(PricedRouter(new StreamingCostAwareModel(1000, 500)), costScale: 10m);
+
+        var generated = new InMemoryUsageRecorder();
+        using (UsageRecording.BeginScope(generated))
+            await nested.GenerateAsync(request);
+
+        var streamed = new InMemoryUsageRecorder();
+        using (UsageRecording.BeginScope(streamed))
+            await DrainAsync(nestedStreaming, request);
+
+        var buffered = new InMemoryUsageRecorder();
+        using (UsageRecording.BeginScope(buffered))
+            await DrainAsync(nested, request);
+
+        // At the inner router's rates: 1000 input at 0.001 per 1K plus 500 output at 0.003 per 1K.
+        (await generated.ReadAsync()).AccumulatedCost.ShouldBe(0.0025m);
+        (await streamed.ReadAsync()).AccumulatedCost.ShouldBe(0.0025m);
+        (await buffered.ReadAsync()).AccumulatedCost.ShouldBe(0.0025m);
+    }
+
+    [Test]
+    public async Task ARouterOverAnotherRouterWithNoRates_ReportsItsOwnCost()
+    {
+        var inner = new CapabilityModelRouter()
+            .AddModel(new ModelProfile
+            {
+                Name = "unpriced",
+                Model = new CostAwareModel(1000, 500),
+                Capabilities = ModelCapability.TextGeneration
+            }).ToAgentModel();
+
+        var recorder = new InMemoryUsageRecorder();
+        using (UsageRecording.BeginScope(recorder))
+            await PricedRouter(inner).GenerateAsync(new AgentRequest { Messages = [AgentMessage.User("test")] });
+
+        (await recorder.ReadAsync()).AccumulatedCost.ShouldBe(0.0025m);
+    }
+
     // ── WithBudget(maxCost) overload validation ─────────────────
 
     [Test]
@@ -478,15 +541,15 @@ public class MultiModelBudgetTests
         public string? Answer { get; init; }
     }
 
-    private static IAgentModel PricedRouter(IAgentModel model) =>
+    private static IAgentModel PricedRouter(IAgentModel model, decimal costScale = 1m) =>
         new CapabilityModelRouter()
             .AddModel(new ModelProfile
             {
                 Name = "routed",
                 Model = model,
                 Capabilities = ModelCapability.TextGeneration,
-                CostPer1KInputTokens = 0.001m,
-                CostPer1KOutputTokens = 0.003m
+                CostPer1KInputTokens = 0.001m * costScale,
+                CostPer1KOutputTokens = 0.003m * costScale
             }).ToAgentModel();
 
     private static async Task DrainAsync(IStreamingAgentModel model, AgentRequest request)
@@ -500,6 +563,20 @@ public class MultiModelBudgetTests
     {
         public Task<AgentResponse> GenerateAsync(AgentRequest request, CancellationToken ct = default) =>
             Task.FromResult(new AgentResponse { Text = """{"Answer":"ok"}""" });
+    }
+
+    private sealed class StreamingCostAwareModel(int inputTokens, int outputTokens) : IStreamingAgentModel
+    {
+        public Task<AgentResponse> GenerateAsync(AgentRequest request, CancellationToken ct = default) =>
+            new CostAwareModel(inputTokens, outputTokens).GenerateAsync(request, ct);
+
+        public async IAsyncEnumerable<AgentStreamChunk> GenerateStreamAsync(
+            AgentRequest request, [EnumeratorCancellation] CancellationToken ct = default)
+        {
+            var response = await GenerateAsync(request, ct);
+            yield return new AgentStreamChunk { TextDelta = response.Text };
+            yield return new AgentStreamChunk { CompletedResponse = response };
+        }
     }
 
     private sealed class CostAwareModel(int inputTokens, int outputTokens) : IAgentModel

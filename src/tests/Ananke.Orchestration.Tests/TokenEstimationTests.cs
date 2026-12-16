@@ -124,6 +124,18 @@ public class TokenEstimationTests
         projection.Messages.Count.ShouldBe(6);
     }
 
+    [Test]
+    public void RequestTokenEstimator_ResponseFormat_CountsTheSchema()
+    {
+        var format = new AgentResponseFormat("Answer", "{\"type\":\"object\",\"description\":\"" + new string('d', 4_000) + "\"}");
+        var plain = new AgentRequest { SystemPrompt = "system", Messages = [AgentMessage.User("hello")] };
+        var structured = plain with { ResponseFormat = format };
+
+        var counter = ApproximateTokenCounter.Instance;
+        (RequestTokenEstimator.Estimate(structured) - RequestTokenEstimator.Estimate(plain))
+            .ShouldBe(counter.EstimateTokens(format.SchemaName) + counter.EstimateTokens(format.JsonSchema));
+    }
+
     // ── One estimator, including inside the engine's gate ─────────
 
     [Test]

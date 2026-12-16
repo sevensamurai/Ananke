@@ -18,14 +18,18 @@ namespace Ananke.Orchestration.Agents.Middleware;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Responses where <see cref="AgentResponse.RequiresAction"/> is <c>true</c> (tool-call
-/// responses) are never cached because the tool results depend on external state that
-/// may change between calls.
+/// Only a reply that ended normally is cached: <see cref="AgentResponse.StopReason"/> is
+/// <see cref="AgentStopReason.EndTurn"/> (which a stop sequence also reports) and it asks for no tool. A reply cut
+/// off (<see cref="AgentStopReason.MaxTokens"/>), stopped by a <see cref="AgentStopReason.ContentFilter"/>, a
+/// <see cref="AgentStopReason.Refusal"/>, one whose stop reason is <see cref="AgentStopReason.Unknown"/> (an A2A
+/// task that failed, a provider that said nothing) or one that calls tools is returned but never stored, on
+/// <see cref="GenerateAsync"/> and <see cref="GenerateStreamAsync"/> alike: it is not the answer to serve again,
+/// and a tool call's results depend on state that may change between calls.
 /// </para>
 /// <para>
 /// The cache key is a SHA256 hash of the semantically-relevant parts of the request:
-/// <c>SystemPrompt</c>, <c>Messages</c>, <c>Tools</c>, <c>ResponseFormat</c>, <c>MaxOutputTokens</c>,
-/// <c>ReasoningEffort</c>, the request's own fields,
+/// <c>SystemPrompt</c>, <c>Messages</c>, <c>Tools</c>, <c>ResponseFormat</c>, <c>Temperature</c>,
+/// <c>MaxOutputTokens</c>, <c>ReasoningEffort</c>, the request's own fields,
 /// and the model's <c>cacheScope</c>. <c>Metadata</c> and <c>StoreCompletions</c> are excluded because
 /// they do not affect model output.
 /// </para>
@@ -113,8 +117,13 @@ public sealed class CachingAgentModel : IStreamingAgentModel
 
         var response = await _inner.GenerateAsync(request, ct).ConfigureAwait(false);
 
-        if (!response.RequiresAction)
-            await CacheResponseAsync(cacheKey, response, ct).ConfigureAwait(false);
+        // Cancelled during the write, the reply is still returned uncached: the provider has answered and
+        // charged for it, and a model wrapping this one counts the call from the reply.
+        if (IsComplete(response))
+        {
+            try { await CacheResponseAsync(cacheKey, response, ct).ConfigureAwait(false); }
+            catch (Exception) when (ct.IsCancellationRequested) { }
+        }
 
         return response;
     }
@@ -140,15 +149,22 @@ public sealed class CachingAgentModel : IStreamingAgentModel
             // Stored before the completed chunk is handed on: a caller may stop reading once it has it.
             // Cancelled by then, the reply is handed on uncached: the provider has answered and charged
             // for it, and a model wrapping this one counts the call from that chunk.
-            if (chunk.CompletedResponse is { RequiresAction: false } completed)
+            if (chunk.CompletedResponse is { } completed && IsComplete(completed))
             {
                 try { await CacheResponseAsync(cacheKey, completed, ct).ConfigureAwait(false); }
-                catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+                catch (Exception) when (ct.IsCancellationRequested) { }
             }
 
             yield return chunk;
         }
     }
+
+    /// <summary>
+    /// A reply that ended normally and asks for no tool: the only kind served again. A stop sequence reads as
+    /// <see cref="AgentStopReason.EndTurn"/>.
+    /// </summary>
+    private static bool IsComplete(AgentResponse response) =>
+        response is { RequiresAction: false, StopReason: AgentStopReason.EndTurn };
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -164,6 +180,7 @@ public sealed class CachingAgentModel : IStreamingAgentModel
             request.Messages,
             request.Tools,
             request.ResponseFormat,
+            request.Temperature,
             request.MaxOutputTokens,
             request.ReasoningEffort,
 #pragma warning disable ANNKEEXP003 // a request's own fields are experimental
@@ -200,7 +217,8 @@ public sealed class CachingAgentModel : IStreamingAgentModel
             return null;
         }
 
-        if (entry is null || _timeProvider.GetUtcNow() >= entry.ExpiresAt)
+        // An entry whose reply did not end normally is never served, whoever stored it: dropped like an expired one.
+        if (entry is null || _timeProvider.GetUtcNow() >= entry.ExpiresAt || !IsComplete(entry.Response))
         {
             try { await _cache.RemoveAsync(cacheKey, ct).ConfigureAwait(false); }
             catch (Exception ex) when (!ct.IsCancellationRequested)
@@ -224,10 +242,13 @@ public sealed class CachingAgentModel : IStreamingAgentModel
     {
         ct.ThrowIfCancellationRequested();
 
+        // A ttl that ends past DateTimeOffset.MaxValue (TimeSpan.MaxValue) keeps the entry until then, as
+        // InMemoryDistributedLock does, rather than overflowing.
+        var now = _timeProvider.GetUtcNow();
         var entry = new CacheEntry
         {
             Response = response,
-            ExpiresAt = _timeProvider.GetUtcNow().Add(_ttl)
+            ExpiresAt = _ttl >= DateTimeOffset.MaxValue - now ? DateTimeOffset.MaxValue : now + _ttl
         };
 
         try

@@ -1,9 +1,9 @@
 <!-- topic: roadmap, tags: roadmap, versioning, releases, roadmap, open source, Apache-2.0, license, free, commercial -->
 ## Roadmap
 
-### Where We Are — v0.9.4
+### Where We Are — v0.9.5
 
-**0.9.4 is the current release.**
+**0.9.5 is the current release.**
 
 The core framework is feature-complete. Workflows, agents, state machines, empirical
 memory, distributed infrastructure, MCP/A2A interop, observability, design tooling,
@@ -15,7 +15,7 @@ No new functionality is planned before 1.0. The remaining work is:
 - **Minor improvements** — ergonomics, error messages, edge-case handling
 - **Stability** — ensuring public APIs are clean and consistent before they are locked
 
-If you are building on Ananke today, 0.9.4 is production-ready for non-critical workloads.
+If you are building on Ananke today, 0.9.5 is production-ready for non-critical workloads.
 The surface area that matters — `IStreamingAgentModel`, `IJob<T>`, `Workflow<T>`,
 `AbstractStateMachine`, `IEmpiricalMemory` — stays, with the same roles, through 1.0, but its
 signatures are locked only from 1.0.0: until then a release may still change them, and each change
@@ -30,7 +30,10 @@ disturb the contracts above. Federation — its CLI, its cloud deployment adapte
 itself — is removed in 0.9.1 rather than carried to 1.0: it had never run against the platforms it
 targeted. 0.9.4 adds a few options to what is there: a request's reasoning effort, Anthropic prompt
 caching and its cache rates, and an interface a knowledge store decorator implements
-(`IKnowledgeStoreDecorator`, experimental). These are additive too.
+(`IKnowledgeStoreDecorator`, experimental). These are additive too. 0.9.5 makes those options
+reachable where a model call is built (a streaming chat's and a plan step's reasoning effort, prompt
+caching from `AnthropicAgentModel.Create`) and adds cache rates to `BudgetConfig` and a tool output
+policy to `AgentRouter`: additive as well.
 
 ---
 
@@ -57,6 +60,7 @@ caching and its cache rates, and an interface a knowledge store decorator implem
 | **0.9.2** | Reliable across servers: state machines, locks and stored values stay correct when several servers share Redis and MQTT and through an outage of either; secure Redis and MQTT connections; `Ananke.Redis` without the AI packages (its checkpoint store is the new `KeyValueCheckpointStore`); better document search on Postgres and Qdrant; GPT-6 and Gemini 4; every package tested as it is installed. |
 | **0.9.3** | Knowledge stores behave the same: the in-memory, Postgres and Qdrant stores read dates, filters, ids and deletes alike, and a delete with an empty filter is refused; weights for the two halves of hybrid search; records that cite their passage, several record types in one store, and records people write kept beside extracted ones; linked knowledge on every store; superseded marks that follow the documents that replace them. |
 | **0.9.4** | Calls checked and charged as they should be, and re-indexes that keep what is stored against a passage: every call of an agent job held to its context limit; cache hits, routed and streamed calls charged what they cost; Claude Haiku 5.5 and Fable 5.2, reasoning effort on a request and Anthropic prompt caching; state machines, workflow hosts, channels and locks that end cleanly; the knowledge stores agreeing on dates, conditional updates and Memgraph edges; chunk ids from a chunk's text, a re-index replacing only its own chunks; published benchmarks of the knowledge layer. |
+| **0.9.5** | Fixes found in the 0.9.4 reviews: a cached reply never lost, thrown on, or served to a request it doesn't fit; budgets and usage that count cache and reasoning tokens, and a nested router once; `AgentRouter` and the tool loops sending a model only what it can accept; state machines, channel readers, workflow hosts and resume that say and do the right thing when something throws or is disposed; reasoning effort and prompt caching settable wherever a model call is built. |
 | **0.9.\*** | Bug fixes and minor improvements. Most likely the last line before 1.0. |
 | **1.0.0** | API lock — semantic versioning honoured from this point forward. |
 

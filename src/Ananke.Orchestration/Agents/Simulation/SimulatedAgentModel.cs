@@ -135,6 +135,7 @@ public sealed class SimulatedAgentModel : IStreamingAgentModel, IModelContextRes
         return Task.FromResult(new AgentResponse
         {
             Text = _responder(request),
+            StopReason = AgentStopReason.EndTurn,
             Usage = new TokenUsage
             {
                 InputTokens = _options.InputTokens,

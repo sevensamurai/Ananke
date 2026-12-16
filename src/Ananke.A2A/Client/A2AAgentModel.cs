@@ -229,12 +229,14 @@ public sealed class A2AAgentModel : IStreamingAgentModel
     }
 
     /// <summary>
-    /// A task the remote agent completed, or handed back for the caller's input, ended its turn. A2A
-    /// states no output limit, so no state maps to <see cref="AgentStopReason.MaxTokens"/>.
+    /// Only a task the remote agent completed ended its turn. One handed back for the caller's input
+    /// is not a finished reply, so it reports <see cref="AgentStopReason.Unknown"/>, as a stream
+    /// that ends on that state does. A2A states no output limit, so no state maps to
+    /// <see cref="AgentStopReason.MaxTokens"/>.
     /// </summary>
     private static AgentStopReason StopReasonOf(TaskState state) => state switch
     {
-        TaskState.Completed or TaskState.InputRequired => AgentStopReason.EndTurn,
+        TaskState.Completed => AgentStopReason.EndTurn,
         _ => AgentStopReason.Unknown
     };
 

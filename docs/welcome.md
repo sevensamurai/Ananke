@@ -16,7 +16,7 @@ Most AI frameworks start with the LLM and build infrastructure around it. Ananke
 - **Production-oriented infrastructure** — distributed locking, checkpointing, circuit breaking,
   and OpenTelemetry tracing built in; not added later
 
-> **Status:** the current release is 0.9.4, on the way to 1.0. See the [Roadmap](about/roadmap.md) for what is complete, what can still change before 1.0, and what the path there looks like.
+> **Status:** the current release is 0.9.5, on the way to 1.0. See the [Roadmap](about/roadmap.md) for what is complete, what can still change before 1.0, and what the path there looks like.
 
 ---
 

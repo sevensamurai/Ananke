@@ -72,6 +72,81 @@ public class FileUsageRecorderTests
     }
 
     [Test]
+    public async Task CacheAndReasoningTokens_SurviveANewRecorderInstance()
+    {
+        var clock = ClockAt(2026, 8, 10);
+        var usage = new TokenUsage
+        {
+            InputTokens = 100,
+            OutputTokens = 40,
+            ReasoningTokens = 30,
+            CachedInputTokens = 60,
+            CacheWriteTokens = 20
+        };
+
+        using (var first = Recorder(clock))
+        {
+            await first.RecordUsageAsync(new UsageRecord(usage));
+            await first.RecordUsageAsync(new UsageRecord(usage, ModelCost: 0.5m));
+        }
+
+        using var second = Recorder(clock);
+        var snapshot = await second.ReadAsync();
+
+        snapshot.Usage.ShouldBe(new TokenUsage
+        {
+            InputTokens = 200,
+            OutputTokens = 80,
+            ReasoningTokens = 60,
+            CachedInputTokens = 120,
+            CacheWriteTokens = 40
+        });
+        snapshot.UncostedUsage.ShouldBe(usage, "only the call with no per-call cost is priced at flat rates");
+    }
+
+    [Test]
+    public async Task CountsNoProviderReported_ReadBackAsNull()
+    {
+        using var recorder = Recorder(ClockAt(2026, 8, 10));
+        await recorder.RecordUsageAsync(Tokens(100, 20));
+
+        var snapshot = await recorder.ReadAsync();
+
+        snapshot.Usage.CachedInputTokens.ShouldBeNull();
+        snapshot.Usage.CacheWriteTokens.ShouldBeNull();
+        snapshot.Usage.ReasoningTokens.ShouldBeNull();
+    }
+
+    [Test]
+    public async Task ReadAsync_InputTotalPastIntMax_PeriodCostDoesNotFallAsCachedReadsArrive()
+    {
+        using var recorder = Recorder(ClockAt(2026, 8, 10));
+        var budget = new BudgetConfig
+        {
+            MaxCost = 1m,
+            CostPer1KInputTokens = 0.01m,
+            CostPer1KOutputTokens = 0.03m,
+            CostPer1KCachedInputTokens = 0.001m
+        };
+        await File.WriteAllTextAsync(recorder.CurrentPath(), System.Text.Json.JsonSerializer.Serialize(
+            new FileUsageRecorder.PeriodTotals
+            {
+                BudgetId = "acme-api",
+                PeriodFile = Path.GetFileName(recorder.CurrentPath()),
+                InputTokens = int.MaxValue + 1_000_000L,
+                UncostedInputTokens = int.MaxValue + 1_000_000L,
+                CachedInputTokens = 1_000_000,
+                UncostedCachedInputTokens = 1_000_000
+            }));
+        var before = budget.EstimateCost((await recorder.ReadAsync()).UncostedUsage);
+
+        await recorder.RecordUsageAsync(new UsageRecord(new TokenUsage { InputTokens = 500_000, CachedInputTokens = 500_000 }));
+        var after = budget.EstimateCost((await recorder.ReadAsync()).UncostedUsage);
+
+        after.ShouldBeGreaterThanOrEqualTo(before);
+    }
+
+    [Test]
     public async Task NewPeriod_StartsAtZero_WithNoResetCall()
     {
         var clock = ClockAt(2026, 8, 20);
@@ -210,5 +285,32 @@ public class FileUsageRecorderTests
         snapshot.Usage.ShouldBe(call);
         snapshot.UncostedUsage.ShouldBe(TokenUsage.Zero);
         snapshot.AccumulatedCost.ShouldBe(0.25m);
+    }
+
+    /// <summary>
+    /// Once the period's input total passes int.MaxValue the cache counts are left out of a read. A run whose
+    /// baseline still had them must not get a negative cache count: with a cache-write rate above the input rate
+    /// that priced the run below its input tokens, and past MaxCost without Exceeded.
+    /// </summary>
+    [Test]
+    public async Task RunCost_AfterCacheCountsSaturate_IsNotBelowTheInputRate()
+    {
+        using var recorder = Recorder(ClockAt(2026, 8, 10));
+        await recorder.RecordUsageAsync(new UsageRecord(
+            new TokenUsage { InputTokens = 1_000_000_000, CachedInputTokens = 500_000_000, CacheWriteTokens = 500_000_000 }));
+        var baseline = await recorder.ReadAsync();
+        await recorder.RecordUsageAsync(Tokens(2_000_000_000, 0));
+
+        var budget = BudgetConfig.FromPerMillion(maxCost: 100m, inputPerMillion: 1m, outputPerMillion: 0m) with
+        {
+            CostPer1KCachedInputTokens = 0.0001m,
+            CostPer1KCacheWriteTokens = 0.01m
+        };
+        var verdict = await new BudgetGate(recorder, baseline, budget).EvaluateAsync(CancellationToken.None);
+
+        var inputs = int.MaxValue - 1_000_000_000;
+        verdict.RunTotals.Usage.InputTokens.ShouldBe(inputs);
+        verdict.RunCost.ShouldBeGreaterThanOrEqualTo(inputs / 1_000_000m);
+        verdict.State.ShouldBe(BudgetState.Exceeded);
     }
 }

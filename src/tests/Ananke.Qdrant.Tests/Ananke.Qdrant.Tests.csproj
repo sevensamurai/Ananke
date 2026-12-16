@@ -20,6 +20,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\Ananke.Qdrant\Ananke.Qdrant.csproj" />
     <ProjectReference Include="..\..\Ananke.Orchestration\Ananke.Orchestration.csproj" />
+    <Compile Include="..\Ananke.Orchestration.Knowledge.Tests\Listing\DateForms.cs" Link="DateForms.cs" />
     <Compile Include="..\Ananke.Orchestration.Tests\DatedRecordListingCases.cs" Link="DatedRecordListingCases.cs" />
     <Compile Include="..\Ananke.Orchestration.Tests\DatedRecordWriterCases.cs" Link="DatedRecordWriterCases.cs" />
     <Compile Include="..\Ananke.Orchestration.Knowledge.Tests\ChunkIdCases.cs" Link="ChunkIdCases.cs" />

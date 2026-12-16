@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Ananke.Abstractions.Agents;
 using Ananke.Design;
 using Ananke.Orchestration.Agents.Context;
 using Ananke.Orchestration.Planning;
@@ -53,17 +54,78 @@ public sealed class PlanStepEffortTests
             request.RequestFields.ShouldNotBeNull()["reasoning"]!["effort"]!.GetValue<string>().ShouldBe("high");
     }
 
-    [Test]
-    public async Task RunAsync_AStepNamingAnEffort_WithNoWayToWriteIt_IsRefused_AndNoCallIsMade()
+    [TestCase("low", ReasoningEffort.Low)]
+    [TestCase("medium", ReasoningEffort.Medium)]
+    [TestCase("high", ReasoningEffort.High)]
+    [TestCase("High", ReasoningEffort.High)]
+    public async Task RunAsync_AStepNamingALevel_WithNoEffortFields_MakesEachRequestWithThatReasoningEffort_AndNoFields(
+        string effort, ReasoningEffort expected)
     {
         var model = new ScriptedAgentModel(ScriptedAgentModel.Say(Report()));
         var runner = new PlanNodeAgentRunner(new PlanNodeAgentOptions { Model = model });
-        var node = new PlanNode { Id = "draft", Contract = Contract("Draft the change."), Effort = "high" };
+        var node = new PlanNode { Id = "draft", Contract = Contract("Draft the change."), Effort = effort };
+
+        await runner.RunAsync(ContextFor(node)).WaitAsync(TimeSpan.FromSeconds(10));
+
+        model.Requests.ShouldNotBeEmpty();
+        foreach (var request in model.Requests)
+        {
+            request.ReasoningEffort.ShouldBe(expected);
+            request.RequestFields.ShouldBeNull();
+        }
+    }
+
+    [Test]
+    public async Task RunAsync_AStepNamingALevel_WithEffortFields_MakesEachRequestWithTheFields_AndNoReasoningEffort()
+    {
+        var model = new ScriptedAgentModel(ScriptedAgentModel.Say(Report()));
+        var runner = new PlanNodeAgentRunner(new PlanNodeAgentOptions
+        {
+            Model = model,
+            EffortFields = effort => new Dictionary<string, JsonNode> { ["reasoning"] = new JsonObject { ["effort"] = effort } }
+        });
+        var node = new PlanNode { Id = "draft", Contract = Contract("Draft the change."), Effort = "low" };
+
+        await runner.RunAsync(ContextFor(node)).WaitAsync(TimeSpan.FromSeconds(10));
+
+        model.Requests.ShouldNotBeEmpty();
+        foreach (var request in model.Requests)
+        {
+            request.RequestFields.ShouldNotBeNull()["reasoning"]!["effort"]!.GetValue<string>().ShouldBe("low");
+            request.ReasoningEffort.ShouldBeNull();
+        }
+    }
+
+    [Test]
+    public async Task RunAsync_AStepNamingAnotherEffort_WithNoWayToWriteIt_IsRefused_AndNoCallIsMade()
+    {
+        var model = new ScriptedAgentModel(ScriptedAgentModel.Say(Report()));
+        var runner = new PlanNodeAgentRunner(new PlanNodeAgentOptions { Model = model });
+        var node = new PlanNode { Id = "draft", Contract = Contract("Draft the change."), Effort = "xhigh" };
 
         var thrown = await Should.ThrowAsync<InvalidOperationException>(
             () => runner.RunAsync(ContextFor(node)).WaitAsync(TimeSpan.FromSeconds(10)));
 
-        thrown.Message.ShouldContain("'high'");
+        thrown.Message.ShouldContain("'xhigh'");
+        model.Requests.ShouldBeEmpty();
+    }
+
+    [Test]
+    public async Task RunAsync_AStepNamingAnEffort_WhoseEffortFieldsGiveNone_IsRefused_AndNoCallIsMade()
+    {
+        var model = new ScriptedAgentModel(ScriptedAgentModel.Say(Report()));
+        var runner = new PlanNodeAgentRunner(new PlanNodeAgentOptions
+        {
+            Model = model,
+            EffortFields = _ => null!
+        });
+        var node = new PlanNode { Id = "draft", Contract = Contract("Draft the change."), Effort = "max" };
+
+        var thrown = await Should.ThrowAsync<InvalidOperationException>(
+            () => runner.RunAsync(ContextFor(node)).WaitAsync(TimeSpan.FromSeconds(10)));
+
+        thrown.Message.ShouldContain("'draft'");
+        thrown.Message.ShouldContain("'max'");
         model.Requests.ShouldBeEmpty();
     }
 

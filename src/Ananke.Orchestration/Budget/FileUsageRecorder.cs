@@ -78,10 +78,16 @@ public sealed class FileUsageRecorder : IUsageRecorder, IDisposable
             {
                 InputTokens = totals.InputTokens + record.Usage.InputTokens,
                 OutputTokens = totals.OutputTokens + record.Usage.OutputTokens,
+                ReasoningTokens = Add(totals.ReasoningTokens, record.Usage.ReasoningTokens),
+                CachedInputTokens = Add(totals.CachedInputTokens, record.Usage.CachedInputTokens),
+                CacheWriteTokens = Add(totals.CacheWriteTokens, record.Usage.CacheWriteTokens),
                 // Tokens that arrived with no per-call rate must be kept apart, or a budget
                 // cannot price them at flat rates later.
                 UncostedInputTokens = totals.UncostedInputTokens + (uncosted ? record.Usage.InputTokens : 0),
                 UncostedOutputTokens = totals.UncostedOutputTokens + (uncosted ? record.Usage.OutputTokens : 0),
+                UncostedReasoningTokens = uncosted ? Add(totals.UncostedReasoningTokens, record.Usage.ReasoningTokens) : totals.UncostedReasoningTokens,
+                UncostedCachedInputTokens = uncosted ? Add(totals.UncostedCachedInputTokens, record.Usage.CachedInputTokens) : totals.UncostedCachedInputTokens,
+                UncostedCacheWriteTokens = uncosted ? Add(totals.UncostedCacheWriteTokens, record.Usage.CacheWriteTokens) : totals.UncostedCacheWriteTokens,
                 AccumulatedCost = totals.AccumulatedCost + (record.ModelCost ?? 0m),
                 HasModelBasedCost = totals.HasModelBasedCost || record.ModelCost is not null
             }, ct).ConfigureAwait(false);
@@ -104,16 +110,12 @@ public sealed class FileUsageRecorder : IUsageRecorder, IDisposable
                 // TokenUsage counts are int; a period total is accumulated as long so a very
                 // large month cannot silently wrap. Saturating keeps the reported figure
                 // monotonic — the budget itself is enforced on cost, which is decimal.
-                Usage = new TokenUsage
-                {
-                    InputTokens = (int)Math.Min(totals.InputTokens, int.MaxValue),
-                    OutputTokens = (int)Math.Min(totals.OutputTokens, int.MaxValue)
-                },
-                UncostedUsage = new TokenUsage
-                {
-                    InputTokens = (int)Math.Min(totals.UncostedInputTokens, int.MaxValue),
-                    OutputTokens = (int)Math.Min(totals.UncostedOutputTokens, int.MaxValue)
-                },
+                Usage = Saturate(
+                    totals.InputTokens, totals.OutputTokens,
+                    totals.ReasoningTokens, totals.CachedInputTokens, totals.CacheWriteTokens),
+                UncostedUsage = Saturate(
+                    totals.UncostedInputTokens, totals.UncostedOutputTokens,
+                    totals.UncostedReasoningTokens, totals.UncostedCachedInputTokens, totals.UncostedCacheWriteTokens),
                 AccumulatedCost = totals.AccumulatedCost,
                 HasModelBasedCost = totals.HasModelBasedCost
             };
@@ -139,6 +141,28 @@ public sealed class FileUsageRecorder : IUsageRecorder, IDisposable
             _gate.Release();
         }
     }
+
+    /// <summary>Adds a count the provider may not report: <see langword="null"/> while no call has reported it.</summary>
+    private static long? Add(long? total, int? count) =>
+        total is null && count is null ? null : (total ?? 0) + (count ?? 0);
+
+    /// <summary>
+    /// A period total as a <see cref="TokenUsage"/>. Once the input total no longer fits, the cache counts are left
+    /// out: every input token is then priced at the input rate, so the period's cost stays put as more cached reads
+    /// arrive instead of falling while the input count is held at its ceiling.
+    /// </summary>
+    private static TokenUsage Saturate(long input, long output, long? reasoning, long? cached, long? cacheWrite) => new()
+    {
+        InputTokens = Saturate(input),
+        OutputTokens = Saturate(output),
+        ReasoningTokens = Saturate(reasoning),
+        CachedInputTokens = input > int.MaxValue ? null : Saturate(cached),
+        CacheWriteTokens = input > int.MaxValue ? null : Saturate(cacheWrite)
+    };
+
+    private static int Saturate(long count) => (int)Math.Min(count, int.MaxValue);
+
+    private static int? Saturate(long? count) => count is { } c ? Saturate(c) : null;
 
     /// <summary>The file backing the current period. Public for diagnostics.</summary>
     public string CurrentPath() => Path.Combine(
@@ -220,6 +244,12 @@ public sealed class FileUsageRecorder : IUsageRecorder, IDisposable
         public long OutputTokens { get; init; }
         public long UncostedInputTokens { get; init; }
         public long UncostedOutputTokens { get; init; }
+        public long? ReasoningTokens { get; init; }
+        public long? CachedInputTokens { get; init; }
+        public long? CacheWriteTokens { get; init; }
+        public long? UncostedReasoningTokens { get; init; }
+        public long? UncostedCachedInputTokens { get; init; }
+        public long? UncostedCacheWriteTokens { get; init; }
         public decimal AccumulatedCost { get; init; }
         public bool HasModelBasedCost { get; init; }
 

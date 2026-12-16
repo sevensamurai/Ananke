@@ -26,5 +26,5 @@ internal sealed class ScriptedAgentModel(params AgentResponse[] responses) : ISt
     public static AgentResponse Call(string id, string tool, string args) =>
         new() { ToolCalls = [new AgentToolCall(id, tool, args)] };
 
-    public static AgentResponse Say(string text) => new() { Text = text };
+    public static AgentResponse Say(string text) => new() { Text = text, StopReason = AgentStopReason.EndTurn };
 }

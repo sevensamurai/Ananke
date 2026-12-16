@@ -5,6 +5,9 @@ namespace Ananke.TestHelpers.ProviderStubs;
 /// </summary>
 public sealed class AnthropicStubHandler : ScriptedProviderHandler
 {
+    /// <summary>Answers as if the reply ended on one of the request's stop sequences.</summary>
+    public bool StopsAtSequence { get; init; }
+
     protected override (string Payload, string MediaType) Respond(HttpRequestMessage request, string body)
     {
         var streaming = Mentions(body, "\"stream\":true");
@@ -19,7 +22,7 @@ public sealed class AnthropicStubHandler : ScriptedProviderHandler
             ? StructuredJson
             : ReplyText;
 
-        var stop = Truncates ? "max_tokens" : "end_turn";
+        var stop = Truncates ? "max_tokens" : StopsAtSequence ? "stop_sequence" : "end_turn";
 
         return streaming
             ? (StreamOf(content, stop), "text/event-stream")

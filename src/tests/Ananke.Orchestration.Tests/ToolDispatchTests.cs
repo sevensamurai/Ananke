@@ -1,4 +1,7 @@
+using System.Diagnostics.Metrics;
 using Ananke.Abstractions.Agents;
+using Ananke.Abstractions.Tools;
+using Ananke.Abstractions.Trajectory;
 using Ananke.Orchestration.Agents;
 using Ananke.Orchestration.Agents.Middleware;
 using Ananke.Orchestration.Tests.Fakes;
@@ -79,6 +82,81 @@ public class ToolDispatchTests
 
         result.IsError.ShouldBeTrue();
         result.Value.ShouldContain("exceeded your current quota");
+    }
+
+    [Test]
+    public async Task ToolDispatch_AnUnknownToolWithMalformedArguments_IsReportedAsUnknown()
+    {
+        var events = new List<HallucinatedToolCallEvent>();
+        var counted = new List<long>();
+        using var listener = new MeterListener();
+        listener.InstrumentPublished = (instrument, l) =>
+        {
+            if (instrument.Name == "ananke.tools.hallucination")
+                l.EnableMeasurementEvents(instrument);
+        };
+        listener.SetMeasurementEventCallback<long>((_, value, tags, _) =>
+        {
+            foreach (var tag in tags)
+                if (tag is { Key: "requested_name", Value: "ghost_with_bad_json" })
+                    lock (counted) counted.Add(value);
+        });
+        listener.Start();
+
+        var (result, tool, malformed) = await ToolDispatch.DispatchAsync(
+            new AgentToolCall("c1", "ghost_with_bad_json", "{not json"),
+            new Dictionary<string, ToolDefinition>(), new CapturingHallucinationObserver(events),
+            "k", "agent", "episode", TimeProvider.System, CancellationToken.None);
+
+        malformed.ShouldBeFalse();
+        tool.ShouldBeNull();
+        result.IsError.ShouldBeTrue();
+        result.IsRetryable.ShouldBeFalse();
+        result.Value.ShouldStartWith("Unknown tool 'ghost_with_bad_json'");
+        events.ShouldHaveSingleItem().RequestedToolName.ShouldBe("ghost_with_bad_json");
+        counted.ShouldBe([1L]);
+    }
+
+    [Test]
+    public async Task AgentJob_AnUnknownToolWithMalformedArguments_IsRecordedHallucinatedNotFaulted()
+    {
+        var snapshots = new List<TrajectorySnapshot>();
+        var kit = new ToolKit("k").AddTool("ping", "ping", () => ToolResult.Ok("pong"));
+        var model = new ScriptedAgentModel(
+            ScriptedAgentModel.Call("c1", "ghost", "{not json"),
+            ScriptedAgentModel.Say("done"));
+
+        await AgentJobFactory.Create<string>("tools", model)
+            .WithPrompt(s => s)
+            .WithTools(kit)
+            .WithTrajectoryObserver(new CapturingTrajectoryObserver(snapshots))
+            .MapResult((_, r) => r)
+            .Build()
+            .ExecuteAsync("go");
+
+        var snapshot = snapshots.ShouldHaveSingleItem();
+        snapshot.HallucinatedToolCalls.ShouldBe(1);
+        snapshot.FaultedToolCalls.ShouldBe(0);
+        model.Requests[1].Messages.Single(m => m.ToolCallId == "c1").Content!
+            .ShouldStartWith("Unknown tool 'ghost'");
+    }
+
+    private sealed class CapturingHallucinationObserver(List<HallucinatedToolCallEvent> events) : IHallucinationObserver
+    {
+        public ValueTask ReportAsync(HallucinatedToolCallEvent @event, CancellationToken ct = default)
+        {
+            events.Add(@event);
+            return ValueTask.CompletedTask;
+        }
+    }
+
+    private sealed class CapturingTrajectoryObserver(List<TrajectorySnapshot> snapshots) : ITrajectoryObserver
+    {
+        public ValueTask OnTrajectoryCompleteAsync(TrajectorySnapshot snapshot, CancellationToken ct = default)
+        {
+            snapshots.Add(snapshot);
+            return ValueTask.CompletedTask;
+        }
     }
 
     private static ToolDefinition Throwing(Exception exception) => new()
@@ -212,7 +290,7 @@ public class StreamingChatToolDispatchTests
     }
 
     [Test]
-    public async Task StreamingChat_MalformedToolCallWithoutToolKit_AnsweredWithTheArgumentError()
+    public async Task StreamingChat_MalformedToolCallWithoutToolKit_AnsweredAsAnUnknownTool()
     {
         var model = new ScriptedAgentModel(
             ScriptedAgentModel.Call("c1", "ping", "{not json"),
@@ -225,6 +303,6 @@ public class StreamingChatToolDispatchTests
         execution.Status.ShouldBe(ExecutionStatus.Completed);
         execution.State.FullText.ShouldBe("done");
         model.Requests[1].Messages.Last(m => m.Role == AgentRole.Tool).Content!
-            .ShouldContain("Invalid JSON arguments for 'ping'");
+            .ShouldStartWith("Unknown tool 'ping'");
     }
 }

@@ -42,6 +42,9 @@ public abstract class ScriptedProviderHandler : HttpMessageHandler
     /// <summary>The body of the last request the adapter sent.</summary>
     public string? LastRequestBody { get; private set; }
 
+    /// <summary>How many requests reached the provider.</summary>
+    public int Calls { get; private set; }
+
     /// <summary>The object a structured-output request is answered with.</summary>
     protected const string StructuredJson = """{"result":"ok"}""";
 
@@ -53,6 +56,7 @@ public abstract class ScriptedProviderHandler : HttpMessageHandler
             : await request.Content.ReadAsStringAsync(cancellationToken);
 
         LastRequestBody = body;
+        Calls++;
         var (payload, mediaType) = Respond(request, body);
 
         return new HttpResponseMessage(HttpStatusCode.OK)

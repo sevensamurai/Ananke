@@ -58,7 +58,7 @@ Resilience and growth aren't features you remember to enable. They're properties
 
 ## What Works Today vs. What's Ahead
 
-Ananke is at 0.9.4, on the way to 1.0. The foundation is settled; the next chapter is actively being written. Here's where things stand — specifically, because I'd rather you know what you're getting into than discover it later.
+Ananke is at 0.9.5, on the way to 1.0. The foundation is settled; the next chapter is actively being written. Here's where things stand — specifically, because I'd rather you know what you're getting into than discover it later.
 
 **Working and demonstrable today:**
 

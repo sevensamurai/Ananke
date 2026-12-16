@@ -1,7 +1,9 @@
 using System.Net;
+using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 using Ananke.Abstractions.Agents;
+using Ananke.Design;
 using Ananke.Orchestration.Anthropic;
 using Anthropic;
 using Shouldly;
@@ -33,6 +35,36 @@ public sealed class AnthropicPromptCachingTests
 
         using var body = JsonDocument.Parse(handler.Bodies.ShouldHaveSingleItem());
         body.RootElement.GetProperty("cache_control").GetRawText().ShouldBe("""{"type":"ephemeral"}""");
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task Create_ResolvedWithPromptCaching_AsksForAutomaticCachingAsTheConstructorDoes(bool promptCaching)
+    {
+        var handler = new Answering(NoCache);
+        using var server = new LocalServer(handler);
+        var manifest = WorkflowManifest.Parse([
+            "name: test",
+            "models:",
+            "  main:",
+            "    provider: anthropic",
+            $"    model: {Models.Anthropic.Sonnet55}",
+            $"    endpoint: {server.Endpoint}",
+            "jobs:",
+            "connections:",
+        ]);
+        var resolver = promptCaching
+            ? new ModelResolver().Register("anthropic", "Anthropic",
+                (key, model, endpoint) => AnthropicAgentModel.Create(key, model, endpoint, promptCaching: true))
+            : new ModelResolver().Register("anthropic", "Anthropic", AnthropicAgentModel.Create);
+
+        var resolved = resolver.Resolve(manifest, key => key == "Anthropic:ApiKey" ? "stub-key" : null)["main"];
+        await Call(resolved.ShouldBeOfType<AnthropicAgentModel>(), streamed: false);
+
+        using var body = JsonDocument.Parse(handler.Bodies.ShouldHaveSingleItem());
+        body.RootElement.TryGetProperty("cache_control", out var cacheControl).ShouldBe(promptCaching);
+        if (promptCaching)
+            cacheControl.GetRawText().ShouldBe("""{"type":"ephemeral"}""");
     }
 
     [Test]
@@ -95,6 +127,65 @@ public sealed class AnthropicPromptCachingTests
             }),
             Models.Anthropic.Sonnet55,
             promptCaching: promptCaching);
+
+    /// <summary>
+    /// A server on a free local port that answers each request through the handler it is given, for a model made by
+    /// <see cref="AnthropicAgentModel.Create(string, string, Uri?, bool)"/>, which builds its own HTTP client.
+    /// </summary>
+    private sealed class LocalServer : IDisposable
+    {
+        private readonly HttpListener _listener = new();
+        private readonly HttpMessageInvoker _invoker;
+
+        public LocalServer(HttpMessageHandler handler)
+        {
+            _invoker = new HttpMessageInvoker(handler);
+            var probe = new TcpListener(IPAddress.Loopback, 0);
+            probe.Start();
+            var port = ((IPEndPoint)probe.LocalEndpoint).Port;
+            probe.Stop();
+
+            Endpoint = new Uri($"http://127.0.0.1:{port}/");
+            _listener.Prefixes.Add(Endpoint.ToString());
+            _listener.Start();
+            _ = Task.Run(ServeAsync);
+        }
+
+        public Uri Endpoint { get; }
+
+        private async Task ServeAsync()
+        {
+            while (_listener.IsListening)
+            {
+                HttpListenerContext context;
+                try
+                {
+                    context = await _listener.GetContextAsync().ConfigureAwait(false);
+                }
+                catch (Exception ex) when (ex is HttpListenerException or ObjectDisposedException)
+                {
+                    return;
+                }
+
+                using var reader = new StreamReader(context.Request.InputStream);
+                using var request = new HttpRequestMessage(HttpMethod.Post, context.Request.Url)
+                {
+                    Content = new StringContent(await reader.ReadToEndAsync().ConfigureAwait(false), Encoding.UTF8, "application/json")
+                };
+                using var response = await _invoker.SendAsync(request, CancellationToken.None).ConfigureAwait(false);
+                context.Response.StatusCode = (int)response.StatusCode;
+                context.Response.ContentType = response.Content.Headers.ContentType?.ToString();
+                await response.Content.CopyToAsync(context.Response.OutputStream).ConfigureAwait(false);
+                context.Response.Close();
+            }
+        }
+
+        public void Dispose()
+        {
+            _listener.Close();
+            _invoker.Dispose();
+        }
+    }
 
     /// <summary>
     /// Records each request body and answers "ok" with <paramref name="usage"/>: whole, or as a stream whose

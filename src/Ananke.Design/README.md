@@ -136,6 +136,9 @@ touches provider models, or at minimum once per release cycle:
 3. Run `ModelConstantsConformanceTests` (`Ananke.Orchestration.Tests`) — it fails loudly if a
    constant has no `ModelProfileTemplate` in Orchestration's catalog. Nothing checks `Families`
    per model: check a new versioned model is in its family by hand.
+   Set `ModelCapability.ReasoningEffort` on a new template only when the provider's documentation
+   says the model accepts an effort setting (Anthropic's `output_config.effort`, OpenAI's
+   `reasoning_effort`, Gemini's thinking level): the router sends a request with an effort only there.
 4. Don't guess at unconfirmed / preview-only models — if a provider announces something not yet
    generally available, leave it out until it's actually reachable via the API.
 

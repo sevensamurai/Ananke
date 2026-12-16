@@ -387,7 +387,7 @@ These are the **interface boundaries** that define the system. Any redesign shou
 - **Solution**: `src/Ananke.slnx`
 - **Shared settings**: `src/Directory.Build.props` — owns `TargetFramework` (net10.0), `Nullable`, `ImplicitUsings`, `VersionPrefix`, `TreatWarningsAsErrors`
 - **Individual csproj files** only set: `IsPackable`, `PackageId`, `Description`, optionally `PackageTags`
-- **Version**: Single source of truth in `Directory.Build.props` → `<VersionPrefix>` (0.9.4 at the time of writing; read the file rather than trusting this line)
+- **Version**: Single source of truth in `Directory.Build.props` → `<VersionPrefix>` (0.9.5 at the time of writing; read the file rather than trusting this line)
 - **Analyzers**: two `netstandard2.0` assemblies. `Ananke.Orchestration.Analyzers` (`ANANKE001`, `ANNKE002`, `ANNKE003`) and `Ananke.Analyzers.CodeFixes` are bundled into `Ananke.Orchestration`'s NuGet package; `Ananke.Analyzers` (`ANANKE_ASYNC_001`) runs on this repository's code only
 - **Meta-package**: `Ananke` (the root package) references all other packages
 

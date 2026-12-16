@@ -96,11 +96,12 @@ public record PlanNodeAgentOptions<TAnswer>
     /// <summary>
     /// The fields a step's effort is written as, for the model this runner runs on, such as
     /// OpenRouter's <c>reasoning</c>. Every request of a step that names an effort
-    /// (<see cref="PlanNode.Effort"/>) carries them.
+    /// (<see cref="PlanNode.Effort"/>) carries them, and no <see cref="AgentRequest.ReasoningEffort"/>.
     /// </summary>
     /// <remarks>
-    /// <see langword="null"/> when this runner has no way to write one. A step that names an effort is
-    /// then refused before any call, rather than run at the model's default.
+    /// <see langword="null"/>, the default: a step naming <c>low</c>, <c>medium</c> or <c>high</c> sets
+    /// <see cref="AgentRequest.ReasoningEffort"/>, which each adapter writes as its provider's own setting.
+    /// A step naming any other effort is then refused before any call, rather than run at the model's default.
     /// </remarks>
     public Func<string, IReadOnlyDictionary<string, JsonNode>>? EffortFields { get; init; }
 
@@ -184,15 +185,23 @@ public sealed class PlanNodeAgentRunner<TAnswer>(PlanNodeAgentOptions<TAnswer> o
         _options.ConfigureFor?.Invoke(builder, context);
 
         // After the caller's configuration, so the effort the step names is the one its requests carry.
+        // EffortFields, when given, writes every effort; without them only the levels every adapter writes do.
         if (context.Node.Effort is { } effort)
         {
-            var fields = _options.EffortFields?.Invoke(effort) ?? throw new InvalidOperationException(
-                $"'{context.Node.Id}' names the effort '{effort}', and this runner has no way to write one "
-                + "into a request: give its options EffortFields.");
-
+            if (_options.EffortFields is { } effortFields)
+            {
 #pragma warning disable ANNKEEXP003 // a request's own fields are experimental
-            builder.WithRequestFields(fields);
+                builder.WithRequestFields(effortFields(effort) ?? throw new InvalidOperationException(
+                    $"'{context.Node.Id}' names the effort '{effort}', and this runner's EffortFields "
+                    + "give no fields for it."));
 #pragma warning restore ANNKEEXP003
+            }
+            else
+            {
+                builder.WithReasoningEffort(ReasoningEffortOf(effort) ?? throw new InvalidOperationException(
+                    $"'{context.Node.Id}' names the effort '{effort}', and this runner has no way to write one "
+                    + "into a request: give its options EffortFields."));
+            }
         }
 
         Operation? called = null;
@@ -289,6 +298,18 @@ public sealed class PlanNodeAgentRunner<TAnswer>(PlanNodeAgentOptions<TAnswer> o
 
         return options;
     }
+
+    /// <summary>
+    /// <paramref name="effort"/> as a <see cref="ReasoningEffort"/>, whatever its case, or
+    /// <see langword="null"/> when it names none of them.
+    /// </summary>
+    private static ReasoningEffort? ReasoningEffortOf(string effort) => effort.ToLowerInvariant() switch
+    {
+        "low" => ReasoningEffort.Low,
+        "medium" => ReasoningEffort.Medium,
+        "high" => ReasoningEffort.High,
+        _ => null
+    };
 
     /// <summary>
     /// Each operation in <paramref name="catalog"/> as a tool whose call is handed to

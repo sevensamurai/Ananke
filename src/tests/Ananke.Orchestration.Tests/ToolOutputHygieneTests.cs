@@ -1,6 +1,7 @@
 using Ananke.Abstractions.Agents;
 using Ananke.Orchestration.Agents;
 using Ananke.Orchestration.Agents.Context;
+using Ananke.Orchestration.Routing;
 using Ananke.Orchestration.Tools;
 using Shouldly;
 
@@ -309,6 +310,40 @@ public class ToolOutputHygieneTests
                 .Build());
     }
 
+    // ── Through the agent router ──
+
+    [Test]
+    public async Task Router_WithAPolicy_CapsAHugeToolResultAsAnAgentDoes()
+    {
+        var policy = new ToolOutputPolicy { MaxResultChars = 500, PreviewChars = 100 };
+        var agentModel = new RecordingModel();
+        await ToolJob("capped", agentModel, policy).ExecuteAsync(new HygieneState { Input = "go" });
+        var routerModel = new RecordingModel();
+
+        var choice = await ToolRouter(routerModel, policy).RouteAsync("go", CancellationToken.None);
+
+        choice.ShouldBe("done");
+        var carried = LastToolContent(routerModel);
+        carried.Length.ShouldBeLessThan(500);
+        carried.ShouldBe(LastToolContent(agentModel));
+    }
+
+    [Test]
+    public async Task Router_WithNoPolicy_CarriesAHugeToolResultWhole()
+    {
+        var model = new RecordingModel();
+
+        await ToolRouter(model, policy: null).RouteAsync("go", CancellationToken.None);
+
+        LastToolContent(model).Length.ShouldBe(HugePayload.Length);
+    }
+
+    [Test]
+    public void Router_WithToolOutputPolicy_APreviewLargerThanTheCap_IsRejected() =>
+        Should.Throw<ArgumentOutOfRangeException>(() =>
+            new AgentRouter<string>.Builder(new RecordingModel())
+                .WithToolOutputPolicy(new ToolOutputPolicy { MaxResultChars = 100, PreviewChars = 200 }));
+
     // ── Fixtures ──
 
     private const string ToolName = "dump";
@@ -341,6 +376,20 @@ public class ToolOutputHygieneTests
             builder = builder.WithToolOutputPolicy(policy);
 
         return builder.MapResult((s, text) => s with { Output = text }).Build();
+    }
+
+    private static AgentRouter<string> ToolRouter(IAgentModel model, ToolOutputPolicy? policy)
+    {
+        var builder = new AgentRouter<string>.Builder(model)
+            .WithPrompt(s => s)
+            .WithOptions("done", "other")
+            .WithTools(new ToolKit("k").AddTool(
+                ToolName, "Returns a very large payload", () => ToolResult.Ok(HugePayload)));
+
+        if (policy is not null)
+            builder = builder.WithToolOutputPolicy(policy);
+
+        return builder.Build();
     }
 
     /// <summary>

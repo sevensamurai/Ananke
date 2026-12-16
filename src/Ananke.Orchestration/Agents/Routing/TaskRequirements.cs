@@ -36,6 +36,7 @@ public sealed record TaskRequirements
     /// <list type="bullet">
     ///   <item><see cref="AgentRequestExtensions.HasTools"/> → <see cref="ModelCapability.ToolCalling"/></item>
     ///   <item><see cref="AgentRequestExtensions.HasStructuredOutput"/> → <see cref="ModelCapability.StructuredOutput"/></item>
+    ///   <item><see cref="AgentRequest.ReasoningEffort"/> set → <see cref="ModelCapability.ReasoningEffort"/></item>
     ///   <item>Estimated content &gt; 64 K chars (~16 K tokens) → <see cref="ModelCapability.LargeContext"/></item>
     /// </list>
     /// Metadata keys override or augment the inferred values.
@@ -52,6 +53,9 @@ public sealed record TaskRequirements
 
         if (request.HasStructuredOutput())
             caps |= ModelCapability.StructuredOutput;
+
+        if (request.ReasoningEffort is not null)
+            caps |= ModelCapability.ReasoningEffort;
 
         // Detect multimodal content parts
         foreach (var message in request.Messages)

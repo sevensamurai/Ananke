@@ -16,9 +16,14 @@ namespace Ananke.Orchestration.Tools;
 internal static class ToolDispatch
 {
     /// <summary>
-    /// Runs one call the model asked for: parses its arguments, looks the tool up in
-    /// <paramref name="tools"/> and invokes it, or reports it as unknown through
-    /// <see cref="UnknownTools.ReportAsync"/>. Returns the result, the tool it reached (none when
+    /// The answer to a call, within a turn, to a tool that already returned a non-retryable error:
+    /// the tool loops do not run it again.
+    /// </summary>
+    public const string NotRunAfterFatal = "Not executed: this tool returned a permanent error earlier in this turn.";
+
+    /// <summary>
+    /// Runs one call the model asked for: looks the tool up in <paramref name="tools"/>, parses its
+    /// arguments and invokes it, or reports it as unknown through <see cref="UnknownTools.ReportAsync"/>. Returns the result, the tool it reached (none when
     /// the arguments were malformed or the tool is unknown), and whether the arguments were malformed.
     /// </summary>
     public static async Task<(ToolResult Result, ToolDefinition? Tool, bool Malformed)> DispatchAsync(
@@ -32,15 +37,19 @@ internal static class ToolDispatch
         CancellationToken ct,
         ILogger? logger = null)
     {
+        // The tool is looked up before its arguments are parsed: a call to a tool that does not
+        // exist is reported as unknown whatever its arguments, never as one to re-emit.
+        if (!tools.TryGetValue(call.FunctionName, out var tool))
+        {
+            var unknown = await UnknownTools.ReportAsync(
+                observer, call.FunctionName, kitName, agentId, episodeId, timeProvider, ct).ConfigureAwait(false);
+            return (unknown, null, false);
+        }
+
         if (!TryParseArguments(call.Arguments, call.FunctionName, out var args, out var parseError))
             return (parseError, null, true);
 
-        if (tools.TryGetValue(call.FunctionName, out var tool))
-            return (await InvokeAsync(tool, args, ct, logger).ConfigureAwait(false), tool, false);
-
-        var unknown = await UnknownTools.ReportAsync(
-            observer, call.FunctionName, kitName, agentId, episodeId, timeProvider, ct).ConfigureAwait(false);
-        return (unknown, null, false);
+        return (await InvokeAsync(tool, args, ct, logger).ConfigureAwait(false), tool, false);
     }
 
     /// <summary>

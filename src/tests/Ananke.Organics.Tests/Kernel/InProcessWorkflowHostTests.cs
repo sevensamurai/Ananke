@@ -130,6 +130,67 @@ public class InProcessWorkflowHostTests
         _mesh.ListActive().ShouldNotContain("crasher");
     }
 
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task LoopEndsOnItsOwn_ItsTokenSourceIsDisposed(bool throws)
+    {
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var loopToken = CancellationToken.None;
+        await _mesh.StartAsync("cell", async ct =>
+        {
+            loopToken = ct;
+            _ = ct.WaitHandle;
+            await release.Task;
+            if (throws)
+                throw new ApplicationException("boom");
+        });
+        await _mesh.WhenStartedAsync("cell").WaitAsync(TimeSpan.FromSeconds(5));
+        var stopped = _mesh.WhenStoppedAsync("cell");
+
+        release.SetResult();
+
+        await stopped.WaitAsync(TimeSpan.FromSeconds(5));
+        Should.Throw<ObjectDisposedException>(() => loopToken.WaitHandle);
+    }
+
+    [TestCase(false, false)]
+    [TestCase(false, true)]
+    [TestCase(true, false)]
+    [TestCase(true, true)]
+    public async Task StopOrPauseRacingALoopThatEndsOnItsOwn_CompletesWithoutObjectDisposedException(bool pause, bool throws)
+    {
+        for (var i = 0; i < 1000; i++)
+        {
+            var name = $"cell-{i}";
+            var release = new TaskCompletionSource(); // the loop ends inline, on the thread that releases it
+            await _mesh.StartAsync(name, async _ =>
+            {
+                await release.Task; // ignores its token, so it ends on its own
+                if (throws)
+                    throw new ApplicationException("boom");
+            });
+            await _mesh.WhenStartedAsync(name).WaitAsync(TimeSpan.FromSeconds(5));
+            var stopped = _mesh.WhenStoppedAsync(name);
+
+            using var go = new Barrier(2);
+            var ending = Task.Run(() =>
+            {
+                go.SignalAndWait();
+                release.SetResult();
+            });
+            var racing = Task.Run(() =>
+            {
+                go.SignalAndWait();
+                return pause ? _mesh.PauseAsync(name) : _mesh.StopAsync(name);
+            });
+
+            await Should.NotThrowAsync(() => Task.WhenAll(ending, racing).WaitAsync(TimeSpan.FromSeconds(5)));
+            await stopped.WaitAsync(TimeSpan.FromSeconds(5));
+            if (!pause) // a loop that returns once paused stays a paused cell
+                _mesh.ListActive().ShouldNotContain(name);
+        }
+    }
+
     // ── Pause / Resume ──────────────────────────────────────────────
 
     [Test]

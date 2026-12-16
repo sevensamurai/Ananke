@@ -136,7 +136,7 @@ public sealed record ModelProfile
     /// Resolves the cost rates for this model. Uses <see cref="CostPer1KInputTokens"/> and
     /// <see cref="CostPer1KOutputTokens"/> when set, with <see cref="CostPer1KCachedInputTokens"/> and
     /// <see cref="CostPer1KCacheWriteTokens"/>, otherwise falls back to
-    /// <see cref="CostPer1KTokens"/> for both. Returns <see cref="ModelCostRates.Zero"/>
+    /// <see cref="CostPer1KTokens"/> for both, keeping the cache rates. Returns <see cref="ModelCostRates.Zero"/>
     /// for local models where all cost properties are <c>0</c>.
     /// </summary>
     public ModelCostRates GetCostRates()
@@ -149,7 +149,11 @@ public sealed record ModelProfile
             };
 
         if (CostPer1KTokens != 0)
-            return ModelCostRates.Uniform(CostPer1KTokens);
+            return ModelCostRates.Uniform(CostPer1KTokens) with
+            {
+                CostPer1KCachedInputTokens = CostPer1KCachedInputTokens,
+                CostPer1KCacheWriteTokens = CostPer1KCacheWriteTokens
+            };
 
         return ModelCostRates.Zero;
     }
@@ -190,6 +194,9 @@ public sealed record ModelProfile
     /// For bring-your-own model ids — an Amazon Bedrock model, a Microsoft Foundry deployment name,
     /// a local endpoint. The tier expands to ordinary <see cref="ModelCapability"/> flags, so
     /// <see cref="CapabilityModelRouter"/> needs no new concept to route on.
+    /// No tier includes <see cref="ModelCapability.ReasoningEffort"/>: a model that accepts an
+    /// effort setting adds it with <c>with { Capabilities = profile.Capabilities | ModelCapability.ReasoningEffort }</c>,
+    /// or a request that sets <see cref="AgentRequest.ReasoningEffort"/> is never routed to it.
     /// </remarks>
     /// <param name="name">Display name used in routing diagnostics.</param>
     /// <param name="model">The model itself.</param>

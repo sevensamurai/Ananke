@@ -29,6 +29,10 @@ var execution = await StreamingChatWorkflow.Create("chat", model)
     .RunAsync(new StreamingChatState { Messages = messages });
 ```
 
+`WithReasoningEffort(ReasoningEffort.Low)` (or `Medium`, `High`) sets how hard the model reasons on every request
+the chat makes, tool rounds included, as on an agent job ([03 — Agents](03-agents.md)); left unset, the provider's
+default applies. OpenAI's chat completions route refuses it together with tools, and `A2AAgentModel` refuses it.
+
 ### Event Callbacks
 
 | Callback | When it fires |

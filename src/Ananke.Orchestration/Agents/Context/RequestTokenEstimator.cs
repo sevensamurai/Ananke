@@ -3,12 +3,13 @@ using Ananke.Abstractions.Agents;
 namespace Ananke.Orchestration.Agents.Context;
 
 /// <summary>
-/// Estimates the assembled size of a whole <see cref="AgentRequest"/> — system prompt, messages
-/// and tool schemas — using <see cref="ApproximateTokenCounter"/>.
+/// Estimates the assembled size of a whole <see cref="AgentRequest"/> — system prompt, messages,
+/// tool schemas and the response format's schema — using <see cref="ApproximateTokenCounter"/>.
 /// </summary>
 /// <remarks>
 /// One definition, used by anything that needs to ask "how big is this request". Tool schemas are
-/// included because they are sent on every call and are frequently the largest single contributor.
+/// included because they are sent on every call and are frequently the largest single contributor;
+/// the response format's schema because a structured call sends it beside the history.
 /// </remarks>
 internal static class RequestTokenEstimator
 {
@@ -31,6 +32,9 @@ internal static class RequestTokenEstimator
                     + counter.EstimateTokens(tool.ParametersJsonSchema);
             }
         }
+
+        if (request.ResponseFormat is { } format)
+            total += counter.EstimateTokens(format.SchemaName) + counter.EstimateTokens(format.JsonSchema);
 
         return total;
     }

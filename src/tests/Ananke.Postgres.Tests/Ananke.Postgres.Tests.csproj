@@ -20,6 +20,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\Ananke.Postgres\Ananke.Postgres.csproj" />
     <ProjectReference Include="..\..\Ananke.Orchestration\Ananke.Orchestration.csproj" />
+    <Compile Include="..\Ananke.Orchestration.Knowledge.Tests\Listing\DateForms.cs" Link="DateForms.cs" />
     <Compile Include="..\Ananke.Orchestration.Tests\DatedRecordListingCases.cs" Link="DatedRecordListingCases.cs" />
     <Compile Include="..\Ananke.Orchestration.Knowledge.Tests\Search\FilteredKeywordSearchCases.cs" Link="FilteredKeywordSearchCases.cs" />
     <Compile Include="..\Ananke.Orchestration.Knowledge.Tests\Search\WeightedHybridSearchCases.cs" Link="WeightedHybridSearchCases.cs" />

@@ -83,10 +83,10 @@ var response = await model.GenerateAsync(request);
 
 | Aspect | Detail |
 |---|---|
-| **Cache key** | SHA256 of SystemPrompt + Messages + Tools + ResponseFormat + MaxOutputTokens + ReasoningEffort + the request's own fields |
+| **Cache key** | SHA256 of SystemPrompt + Messages + Tools + ResponseFormat + Temperature + MaxOutputTokens + ReasoningEffort + the request's own fields |
 | **Usage of a hit** | Zero tokens and a cost of zero: no provider was called, so a hit is charged to no `SpendingLimit` or budget (it still counts as a call) |
 | **TTL** | Stored with the response and set as the key's expiry; expired entries are treated as misses and dropped by the store |
-| **Tool-call responses** | Never cached (depend on external state) |
+| **What is cached** | Only a reply that ended normally (`EndTurn`, a stop sequence included). Tool calls (they depend on external state), cut-off (`MaxTokens`), filtered, refused and `Unknown` replies (an A2A task that failed) are returned, never cached |
 | **Streaming** | Cache hits replay as a single chunk — SSE consumers work unchanged; a streamed reply is stored before its completed chunk is handed on, so a model wrapped in `.Streamed()` caches too |
 
 ---
@@ -188,9 +188,9 @@ own words rather than only a count of attempts — whatever records the failure 
 ## Hallucination Detection (`IHallucinationObserver`)
 
 When a model calls a tool name that isn't registered in the `ToolKit`, the agent doesn't crash
-or silently ignore it — it returns a well-formed error result to the model (so the model can
-self-correct on the next turn) and, if a hallucination observer is registered, reports a
-`HallucinatedToolCallEvent`:
+or silently ignore it — whatever the call's arguments, it returns a well-formed, non-retryable
+error result to the model (so the model can self-correct on the next turn, with another tool or
+none) and, if a hallucination observer is registered, reports a `HallucinatedToolCallEvent`:
 
 ```csharp
 using Ananke.Abstractions.Tools;
@@ -321,7 +321,7 @@ var workflow = StreamingChatWorkflow.Create("chat", model)
 
 **Cache hit** → returned instantly, no LLM call.
 **Cache miss** → calls LLM via resilient wrapper; retries on 429; caches result.
-**Tool-call responses** → never cached, still retried on 429.
+**Tool-call, cut-off, filtered, refused or failed responses** → never cached, still retried on 429.
 
 ### With Model Routing
 

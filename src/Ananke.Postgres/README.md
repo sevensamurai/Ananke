@@ -63,10 +63,10 @@ var both = await store.SearchAsync("Which library is Core.Identity built on?", n
   than asked.
 - **Metadata** is `jsonb`; a `KnowledgeFilter` matches rows whose metadata contains every key and value given, and
   for each key in `KnowledgeFilter.AnyOf` any one of its values.
-- **Lists by date in the query.** `ListAsync` with a `KnowledgeDateOrder` casts the key's value to `timestamptz`
-  (as UTC when it has no offset, whatever the session's time zone), orders newest first and applies the lower bound
-  and the limit in SQL; a row whose value isn't an ISO 8601 date and time comes after the dated ones, as in the other
-  stores (`infinity`, `today` or `03/04/2026` too, though PostgreSQL reads them).
+- **Lists by date in the query.** `ListAsync` with a `KnowledgeDateOrder` reads the key's value as a date in SQL, in
+  the forms `KnowledgeDateOrder` names (as UTC when it has no offset, whatever the session's time zone), orders newest
+  first and applies the lower bound and the limit in SQL; a row whose value isn't a date comes after the dated ones,
+  as in the other stores (`infinity`, `today` or `03/04/2026` too, though PostgreSQL reads them).
   Without an order it lists by id.
 - **PostgreSQL 16 or later** for `ListAsync` with a `KnowledgeDateOrder` (which `DatedRecordReader` and
   `list_records` always pass): on an earlier server it throws `NotSupportedException`, naming the server's version.

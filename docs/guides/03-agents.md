@@ -227,6 +227,13 @@ var reasoningModel = router.Select(new AgentRequest
 .WithMinIntelligence(3));
 ```
 
+A request that sets `ReasoningEffort` is routed only to a model whose profile has
+`ModelCapability.ReasoningEffort`, the models whose provider accepts an effort setting (`ModelCatalog`
+sets it on those). A profile you write yourself must set it to be routed such a request, and so must
+one made by `ModelProfile.ForTier`, which no tier gives it:
+`ModelProfile.ForTier(...) with { Capabilities = ModelTiers.FrontierModel | ModelCapability.ReasoningEffort }`.
+With no such model and no fallback, `Select` throws, naming the capability.
+
 ### Router in Workflows
 
 Pass the router where you'd pass a model — `AgentJob` uses it to select the best

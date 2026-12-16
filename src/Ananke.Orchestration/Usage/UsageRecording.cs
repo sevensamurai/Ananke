@@ -25,9 +25,9 @@ public static class UsageRecording
 
     private static readonly AsyncLocal<string?> AmbientWorkflow = new();
 
-    // Responses whose cost a router has reported. Keyed by reference, so an entry lives only as
-    // long as its response.
-    private static readonly ConditionalWeakTable<AgentResponse, object> PricedResponses = [];
+    // Responses whose cost a router has reported, with that cost. Keyed by reference, so an entry
+    // lives only as long as its response.
+    private static readonly ConditionalWeakTable<AgentResponse, StrongBox<decimal>> PricedResponses = [];
 
     /// <summary>
     /// The recorder for the current async flow, or <c>null</c> when none is active.
@@ -107,12 +107,20 @@ public static class UsageRecording
     internal static Task ReportCostAsync(decimal modelCost, AgentResponse response, CancellationToken ct = default)
     {
         UsageMetrics.PublishCost(modelCost, AmbientWorkflow.Value);
-        PricedResponses.AddOrUpdate(response, response);
+        PricedResponses.AddOrUpdate(response, new StrongBox<decimal>(modelCost));
 
         return Ambient.Value is { } recorder
             ? recorder.RecordUsageAsync(new UsageRecord(TokenUsage.Zero, modelCost), ct)
             : Task.CompletedTask;
     }
+
+    /// <summary>
+    /// Whether a cost-resolving router has already reported a cost above zero for
+    /// <paramref name="response"/>, so a router it passes through on its way out does not report it
+    /// again. A reply priced at zero (a profile with no rates) is left to the outer router's rates.
+    /// </summary>
+    internal static bool IsChargedByRouter(AgentResponse response) =>
+        PricedResponses.TryGetValue(response, out var cost) && cost.Value != 0m;
 
     /// <summary>Restores the ambient recorder that was in place before the scope began.</summary>
     public readonly struct Scope(IUsageRecorder? previous, bool restore) : IDisposable

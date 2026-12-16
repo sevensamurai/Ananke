@@ -111,10 +111,10 @@ as read. Metadata keys
 
 **Lists and browsing are ordered by Qdrant.** `QdrantKnowledgeStore.ListAsync` with a `KnowledgeDateOrder` creates a
 datetime payload index on the order's key the first time it is asked, scrolls with `order_by` on it, newest first, and
-adds the points without a date after; without an order it scrolls by point id. A value Qdrant's index reads as a
-date and `KnowledgeDateOrder.ReadDate` doesn't (`2026-03-04 10:00:00`, `2026-3-4`) is listed as undated, as in the
-other stores; the one left is a time without seconds followed by an offset (`2026-03-04T10:00Z`), which the index reads
-as no date and the other stores date: `KnowledgeDateOrder` says so. `QdrantKnowledgeCatalog` creates an
+adds the points without a date after; without an order it scrolls by point id. Every date `KnowledgeDateOrder.ReadDate`
+reads (`2026-03-04 10:00:00`, `2026-3-4` and `2026-03-04T10:00:00Z` among them) the index reads to the same instant,
+to the microsecond. A value only the index reads as a date (whitespace before it or around `-` and `:`, an offset over
+14 hours: `KnowledgeDateOrder` lists them) is listed as undated, as in the other stores. `QdrantKnowledgeCatalog` creates an
 integer payload index on `effective_at` the first time it browses by it, on a collection made earlier too, and `BrowseAsync` scrolls with `order_by` on
 `indexed_at` or `effective_at`, so with more entries than its limit it returns the newest. It
 creates a full-text index on `replaces` the first time `GetReplacingAsync` is asked, on a collection made earlier too.

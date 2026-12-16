@@ -1,10 +1,16 @@
 using System.Runtime.CompilerServices;
+using System.Net;
+using System.Text;
+using Ananke.A2A.Client;
 using Ananke.Abstractions.Distributed;
 using Ananke.Abstractions.Agents;
 using Ananke.Orchestration.Agents;
 using Ananke.Orchestration.Agents.Context;
 using Ananke.Orchestration.Agents.Middleware;
 using Ananke.Orchestration.Agents.Routing;
+using Ananke.Orchestration.Anthropic;
+using Ananke.TestHelpers.ProviderStubs;
+using Anthropic;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
@@ -101,6 +107,32 @@ public class CachingAgentModelTests
         _inner.StreamCallCount.ShouldBe(2);
     }
 
+    [Test]
+    public async Task GenerateAsync_DifferentTemperature_SeparateCacheEntries()
+    {
+        var caching = new CachingAgentModel(_inner, _cache, TimeSpan.FromMinutes(5));
+
+        await caching.GenerateAsync(MakeRequest("Same") with { Temperature = 0 });
+        await caching.GenerateAsync(MakeRequest("Same") with { Temperature = 1 });
+        await caching.GenerateAsync(MakeRequest("Same") with { Temperature = 1 }); // hit
+        await caching.GenerateAsync(MakeRequest("Same")); // none: its own entry
+        await caching.GenerateAsync(MakeRequest("Same")); // hit
+
+        _inner.GenerateCallCount.ShouldBe(3);
+    }
+
+    [Test]
+    public async Task GenerateStreamAsync_DifferentTemperature_SeparateCacheEntries()
+    {
+        var caching = new CachingAgentModel(_inner, _cache, TimeSpan.FromMinutes(5));
+
+        await CollectTextDeltas(caching.GenerateStreamAsync(MakeRequest("Same") with { Temperature = 0 }));
+        await CollectTextDeltas(caching.GenerateStreamAsync(MakeRequest("Same") with { Temperature = 1 }));
+        await CollectTextDeltas(caching.GenerateStreamAsync(MakeRequest("Same") with { Temperature = 1 })); // hit
+
+        _inner.StreamCallCount.ShouldBe(2);
+    }
+
     // ── Usage: a cache hit reports zero ─────────────────────────
 
     private static readonly TokenUsage ProviderUsage = new() { InputTokens = 120, OutputTokens = 30, Cost = 0.25m };
@@ -174,6 +206,107 @@ public class CachingAgentModelTests
         await caching.GenerateAsync(request);
 
         toolModel.GenerateCallCount.ShouldBe(2); // not cached
+    }
+
+    // ── Only a reply that ended normally is cached (D1) ──────────
+
+    [TestCase(AgentStopReason.MaxTokens)]
+    [TestCase(AgentStopReason.ContentFilter)]
+    [TestCase(AgentStopReason.Refusal)]
+    [TestCase(AgentStopReason.Unknown)]
+    public async Task GenerateAsync_ReplyThatDidNotEndNormally_NotCached(AgentStopReason stopReason)
+    {
+        var inner = new CountingModel("cut", stopReason: stopReason);
+        var caching = new CachingAgentModel(inner, _cache, TimeSpan.FromMinutes(5));
+        var request = MakeRequest("What?");
+
+        (await caching.GenerateAsync(request)).StopReason.ShouldBe(stopReason);
+        await caching.GenerateAsync(request);
+
+        inner.GenerateCallCount.ShouldBe(2);
+    }
+
+    [TestCase(AgentStopReason.MaxTokens)]
+    [TestCase(AgentStopReason.ContentFilter)]
+    [TestCase(AgentStopReason.Refusal)]
+    [TestCase(AgentStopReason.Unknown)]
+    public async Task GenerateStreamAsync_ReplyThatDidNotEndNormally_NotCached(AgentStopReason stopReason)
+    {
+        var inner = new CountingModel("cut", stopReason: stopReason);
+        var caching = new CachingAgentModel(inner, _cache, TimeSpan.FromMinutes(5));
+        var request = MakeRequest("Stream this");
+
+        (await CollectCompleted(caching.GenerateStreamAsync(request))).StopReason.ShouldBe(stopReason);
+        await CollectCompleted(caching.GenerateStreamAsync(request));
+
+        inner.StreamCallCount.ShouldBe(2);
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task Generate_StoredReplyThatDidNotEndNormally_IsAMiss(bool streamed)
+    {
+        // A cut-off reply already in the store, as another writer of the same key may have left it.
+        var stored = $$"""{ "Response": { "Text": "cut", "StopReason": {{(int)AgentStopReason.MaxTokens}} }, "ExpiresAt": "{{DateTimeOffset.MaxValue:O}}" }""";
+        var caching = new CachingAgentModel(
+            _inner, new ThrowingCache(failReads: false, failWrites: false, storedValue: stored), TimeSpan.FromMinutes(5));
+        var request = MakeRequest("What?");
+
+        var response = streamed
+            ? await CollectCompleted(caching.GenerateStreamAsync(request))
+            : await caching.GenerateAsync(request);
+
+        response.Text.ShouldBe("hello world");
+        (_inner.GenerateCallCount + _inner.StreamCallCount).ShouldBe(1);
+    }
+
+    [TestCase(false, "failed")]
+    [TestCase(true, "failed")]
+    [TestCase(false, "input-required")]
+    [TestCase(true, "input-required")]
+    public async Task Generate_A2ATaskThatFailedOrAwaitsInput_ReportsUnknownAndNotCached(bool streamed, string state)
+    {
+        var handler = new A2ATaskInState(state);
+        var caching = new CachingAgentModel(new A2AAgentModel(new A2AAgentModelOptions
+        {
+            AgentUrl = new Uri("http://fake-a2a-agent/"),
+            HttpClient = new HttpClient(handler) { BaseAddress = new Uri("http://fake-a2a-agent/") }
+        }), _cache, TimeSpan.FromMinutes(5));
+        var request = MakeRequest("Do it");
+
+        for (var i = 0; i < 2; i++)
+        {
+            var response = streamed
+                ? await CollectCompleted(caching.GenerateStreamAsync(request))
+                : await caching.GenerateAsync(request);
+            response.Text.ShouldBe("it broke");
+            response.StopReason.ShouldBe(AgentStopReason.Unknown);
+        }
+
+        handler.Calls.ShouldBe(2);
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task Generate_ReplyEndedOnAStopSequence_Cached(bool streamed)
+    {
+        var handler = new AnthropicStubHandler { StopsAtSequence = true };
+        var caching = new CachingAgentModel(new AnthropicAgentModel(new AnthropicClient(new global::Anthropic.Core.ClientOptions
+        {
+            ApiKey = "stub-key",
+            HttpClient = new HttpClient(handler)
+        }), Models.Anthropic.Sonnet5), _cache, TimeSpan.FromMinutes(5));
+        var request = MakeRequest("Say it");
+
+        for (var i = 0; i < 2; i++)
+        {
+            var response = streamed
+                ? await CollectCompleted(caching.GenerateStreamAsync(request))
+                : await caching.GenerateAsync(request);
+            response.StopReason.ShouldBe(AgentStopReason.EndTurn);
+        }
+
+        handler.Calls.ShouldBe(1);
     }
 
     // ── Streaming: cache miss → hit ──────────────────────────────
@@ -250,6 +383,57 @@ public class CachingAgentModelTests
 
 #pragma warning disable ANNKEEXP004 // SpendingLimit is experimental
     [Test]
+    public async Task GenerateAsync_CancelledDuringTheCacheWrite_ReturnsTheReplyAndIsChargedOnce()
+    {
+        var inner = new CountingModel("hello world", usage: ProviderUsage);
+        using var cts = new CancellationTokenSource();
+        var cancelling = new RecordingCache(cancelOnWrite: cts);
+        var limit = new SpendingLimit(maxCost: 1m);
+        var model = new CachingAgentModel(inner, cancelling, TimeSpan.FromMinutes(5)).WithSpendingLimit(limit);
+
+        var response = await model.GenerateAsync(MakeRequest("What?"), cts.Token);
+
+        response.Text.ShouldBe("hello world");
+        response.Usage.ShouldBe(ProviderUsage);
+        limit.Spent.ShouldBe(0.25m);
+        limit.Tokens.ShouldBe(150);
+        inner.GenerateCallCount.ShouldBe(1);
+        cancelling.Expiries.ShouldBeEmpty();
+    }
+
+    [Test]
+    public async Task GenerateAsync_CacheWriteFailsAsTheCallIsCancelled_ReturnsTheReplyAndIsCharged()
+    {
+        var inner = new CountingModel("hello world", usage: ProviderUsage);
+        using var cts = new CancellationTokenSource();
+        var failing = new ThrowingCache(failReads: false, failWrites: true, cancelOnWrite: cts);
+        var limit = new SpendingLimit(maxCost: 1m);
+        var model = new CachingAgentModel(inner, failing, TimeSpan.FromMinutes(5)).WithSpendingLimit(limit);
+
+        var response = await model.GenerateAsync(MakeRequest("What?"), cts.Token);
+
+        response.Text.ShouldBe("hello world");
+        limit.Spent.ShouldBe(0.25m);
+    }
+
+    [Test]
+    public async Task GenerateStreamAsync_CacheWriteFailsAsTheCallIsCancelled_HandsTheReplyOn()
+    {
+        var inner = new CountingModel("hello world", usage: ProviderUsage);
+        using var cts = new CancellationTokenSource();
+        var failing = new ThrowingCache(failReads: false, failWrites: true, cancelOnWrite: cts);
+        var caching = new CachingAgentModel(inner, failing, TimeSpan.FromMinutes(5));
+
+        AgentResponse? completed = null;
+        await foreach (var chunk in caching.GenerateStreamAsync(MakeRequest("Stream this"), cts.Token))
+            completed = chunk.CompletedResponse ?? completed;
+
+        completed.ShouldNotBeNull().Text.ShouldBe("hello world");
+    }
+#pragma warning restore ANNKEEXP004
+
+#pragma warning disable ANNKEEXP004 // SpendingLimit is experimental
+    [Test]
     public async Task GenerateStreamAsync_CancelledBeforeTheCompletedChunk_HandsItOnAndIsCharged()
     {
         var inner = new CountingModel("hello world", usage: ProviderUsage);
@@ -292,6 +476,44 @@ public class CachingAgentModelTests
         await caching.GenerateAsync(r2);
 
         _inner.GenerateCallCount.ShouldBe(2);
+    }
+
+    // ── A ttl too large for DateTimeOffset (D3) ──────────────────
+
+    [Test]
+    public async Task GenerateAsync_MaxValueTtl_ReturnsReplyAndServesItAgain()
+    {
+        var caching = new CachingAgentModel(_inner, _cache, TimeSpan.MaxValue);
+        var request = MakeRequest("What?");
+
+        (await caching.GenerateAsync(request)).Text.ShouldBe("hello world");
+        (await caching.GenerateAsync(request)).Text.ShouldBe("hello world");
+
+        _inner.GenerateCallCount.ShouldBe(1);
+    }
+
+    [Test]
+    public async Task GenerateStreamAsync_MaxValueTtl_ReturnsReplyAndServesItAgain()
+    {
+        var caching = new CachingAgentModel(_inner, _cache, TimeSpan.MaxValue);
+        var request = MakeRequest("Stream this");
+
+        (await CollectCompleted(caching.GenerateStreamAsync(request))).Text.ShouldBe("hello world");
+        (await CollectCompleted(caching.GenerateStreamAsync(request))).Text.ShouldBe("hello world");
+
+        _inner.StreamCallCount.ShouldBe(1);
+    }
+
+    [Test]
+    public async Task GenerateAsync_MaxValueTtl_WritesEntryExpiringAtDateTimeOffsetMaxValue()
+    {
+        var recording = new RecordingCache();
+        var caching = new CachingAgentModel(_inner, recording, TimeSpan.MaxValue);
+
+        await caching.GenerateAsync(MakeRequest("What?"));
+
+        using var entry = System.Text.Json.JsonDocument.Parse(recording.Values.ShouldHaveSingleItem());
+        entry.RootElement.GetProperty("ExpiresAt").GetDateTimeOffset().ShouldBe(DateTimeOffset.MaxValue);
     }
 
     // ── TimeProvider injection (no ambient clocks) ────
@@ -481,9 +703,12 @@ public class CachingAgentModelTests
 
     /// <summary>
     /// Cache whose reads or writes throw, as a store that cannot be reached does; otherwise every
-    /// read returns <c>storedValue</c> and writes are dropped.
+    /// read returns <c>storedValue</c> and writes are dropped. Given <paramref name="cancelOnWrite"/>, a write
+    /// cancels it first, as when the caller's token is cancelled while the store fails.
     /// </summary>
-    private sealed class ThrowingCache(bool failReads, bool failWrites, string? storedValue = null) : IKeyValueDataAdapter
+    private sealed class ThrowingCache(
+        bool failReads, bool failWrites, string? storedValue = null, CancellationTokenSource? cancelOnWrite = null)
+        : IKeyValueDataAdapter
     {
         private static Exception Down() => new InvalidOperationException("cache unreachable");
 
@@ -496,11 +721,14 @@ public class CachingAgentModelTests
         public Task<T?> GetValueAsync<T>(string key, CancellationToken ct = default) =>
             failReads ? Task.FromException<T?>(Down()) : Task.FromResult<T?>(default);
 
-        public Task SetValueAsync(string key, string value, TimeSpan? expiry, CancellationToken ct = default) =>
-            failWrites ? Task.FromException(Down()) : Task.CompletedTask;
+        public Task SetValueAsync(string key, string value, TimeSpan? expiry, CancellationToken ct = default)
+        {
+            cancelOnWrite?.Cancel();
+            return failWrites ? Task.FromException(Down()) : Task.CompletedTask;
+        }
 
         public Task SetValueAsync<T>(string key, T value, TimeSpan? expiry, CancellationToken ct = default) =>
-            failWrites ? Task.FromException(Down()) : Task.CompletedTask;
+            SetValueAsync(key, "", expiry, ct);
 
         public Task<bool> RemoveAsync(string key, CancellationToken ct = default) =>
             failWrites ? Task.FromException<bool>(Down()) : Task.FromResult(false);
@@ -511,10 +739,15 @@ public class CachingAgentModelTests
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
-    /// <summary>Cache that records the expiry of each write.</summary>
-    private sealed class RecordingCache : IKeyValueDataAdapter
+    /// <summary>
+    /// Cache that records the expiry of each write. Given <paramref name="cancelOnWrite"/>, a write cancels it
+    /// and throws, as a cache does when the caller's token is cancelled mid-write.
+    /// </summary>
+    private sealed class RecordingCache(CancellationTokenSource? cancelOnWrite = null) : IKeyValueDataAdapter
     {
         public List<TimeSpan?> Expiries { get; } = [];
+
+        public List<string> Values { get; } = [];
 
         public Task<string?> GetValueAsync(string key, CancellationToken ct = default) => Task.FromResult<string?>(null);
 
@@ -522,7 +755,10 @@ public class CachingAgentModelTests
 
         public Task SetValueAsync(string key, string value, TimeSpan? expiry, CancellationToken ct = default)
         {
+            cancelOnWrite?.Cancel();
+            ct.ThrowIfCancellationRequested();
             Expiries.Add(expiry);
+            Values.Add(value);
             return Task.CompletedTask;
         }
 
@@ -551,9 +787,43 @@ public class CachingAgentModelTests
     }
 
     /// <summary>
+    /// An A2A agent whose task ends in the given state (<c>failed</c>, <c>input-required</c>): a task in
+    /// that state, or a stream ending on that status. Counts the calls that reach it.
+    /// </summary>
+    private sealed class A2ATaskInState(string state) : HttpMessageHandler
+    {
+        public int Calls { get; private set; }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Calls++;
+            var body = await request.Content!.ReadAsStringAsync(cancellationToken);
+            var streaming = body.Contains("message/stream", StringComparison.Ordinal);
+
+            const string message = """{ "kind": "message", "role": "agent", "messageId": "m-1", "parts": [{ "kind": "text", "text": "it broke" }] }""";
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = streaming
+                    ? new StringContent(
+                        "data: " + """{ "jsonrpc": "2.0", "id": 1, "result": { "kind": "status-update", "taskId": "t-1", "contextId": "c-1", "final": true, "status": { "state": """
+                        + $"\"{state}\", \"message\": " + message + " } } }\n\n",
+                        Encoding.UTF8, "text/event-stream")
+                    : new StringContent(
+                        """{ "jsonrpc": "2.0", "id": 1, "result": { "kind": "task", "id": "t-1", "contextId": "c-1", "status": { "state": """
+                        + $"\"{state}\", \"message\": " + message + " } } }",
+                        Encoding.UTF8, "application/json")
+            };
+        }
+    }
+
+    /// <summary>
     /// Fake model that counts invocations and returns a fixed response.
     /// </summary>
-    private sealed class CountingModel(string text, bool withToolCalls = false, TokenUsage? usage = null) : IStreamingAgentModel
+    private sealed class CountingModel(
+        string text,
+        bool withToolCalls = false,
+        TokenUsage? usage = null,
+        AgentStopReason stopReason = AgentStopReason.EndTurn) : IStreamingAgentModel
     {
         public int GenerateCallCount { get; private set; }
         public int StreamCallCount { get; private set; }
@@ -567,7 +837,8 @@ public class CachingAgentModelTests
                 ToolCalls = withToolCalls
                     ? [new AgentToolCall("tc1", "doStuff", "{}")]
                     : null,
-                Usage = usage
+                Usage = usage,
+                StopReason = stopReason
             });
         }
 
@@ -595,7 +866,8 @@ public class CachingAgentModelTests
                     ToolCalls = withToolCalls
                         ? [new AgentToolCall("tc1", "doStuff", "{}")]
                         : null,
-                    Usage = usage
+                    Usage = usage,
+                    StopReason = stopReason
                 }
             };
         }

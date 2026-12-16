@@ -140,9 +140,9 @@ public sealed class PostgresKnowledgeStore : IListableKnowledgeStore
 
     /// <inheritdoc />
     /// <remarks>
-    /// With <paramref name="order"/>, the key's value is cast to <c>timestamptz</c> in the query, as UTC when it has no
-    /// offset; a value that isn't an ISO 8601 date and time, as <see cref="KnowledgeDateOrder"/> says, is read as none
-    /// (<c>pg_input_is_valid</c>, PostgreSQL 16 or later).
+    /// With <paramref name="order"/>, the key's value is read as a date in the query, as UTC when it has no offset; a
+    /// value that isn't a date, as <see cref="KnowledgeDateOrder"/> says, is read as none (<c>pg_input_is_valid</c>,
+    /// PostgreSQL 16 or later).
     /// On an earlier server it throws <see cref="NotSupportedException"/>, naming the server's version.
     /// </remarks>
     public async Task<IReadOnlyList<KnowledgeChunk>> ListAsync(
@@ -164,24 +164,30 @@ public sealed class PostgresKnowledgeStore : IListableKnowledgeStore
 
         ArgumentException.ThrowIfNullOrWhiteSpace(order.Key, nameof(order));
 
-        // A value that isn't an ISO 8601 date and time, in the pattern KnowledgeDateOrder.ReadDate checks, is read as
-        // no date, rather than cast as PostgreSQL reads it ('infinity', 'today', '03/04/2026'). One that ends in an
-        // offset (Z, +hh, +hh:mm, +hhmm after the time) is cast to timestamptz; any other is read as UTC, not in the
-        // session's time zone. One outside DateTimeOffset's range in UTC, which timestamptz holds, is read as no date
-        // too (to 10000-01-01, where PostgreSQL rounds .NET's last tick).
+        // A value is read as a date only in the pattern KnowledgeDateOrder.ReadDate checks, from its parts: the day,
+        // checked as a date; its time, a second of 60 running into the next minute; the fraction to the microsecond,
+        // as Qdrant reads it; then less its offset, UTC when it has none. Any other value is no date, rather than cast as
+        // PostgreSQL reads it ('infinity', 'today', '03/04/2026'). One outside DateTimeOffset's range in UTC, which
+        // timestamptz holds, is no date too.
         var (filtered, filterParameters) = Where(filter, first: 4);
         await using var connection = await _dataSource.OpenConnectionAsync(ct).ConfigureAwait(false);
         CheckDateOrder(connection.PostgreSqlVersion);
         await using var byDate = new NpgsqlCommand(
             "SELECT id, text, metadata, 0::float8 AS score FROM (" +
             "SELECT id, text, metadata, " +
-            "CASE WHEN at >= '0001-01-01 00:00:00+00' AND at <= '10000-01-01 00:00:00+00' THEN at END AS dated " +
-            $"FROM {_schema.Table} CROSS JOIN LATERAL (SELECT metadata ->> $2 AS value) v " +
+            "CASE WHEN at >= '0001-01-01 00:00:00+00' AND at < '10000-01-01 00:00:00+00' THEN at END AS dated " +
+            $"FROM {_schema.Table} CROSS JOIN LATERAL (SELECT regexp_match(metadata ->> $2, " +
+            @"'^([0-9]{4})-(0?[1-9]|1[0-2])-(0?[1-9]|[12][0-9]|3[01])(?:[T ]([01]?[0-9]|2[0-3]):([0-5]?[0-9])|[Tt ]([01]?[0-9]|2[0-3]):([0-5]?[0-9]):([0-5]?[0-9]|60)(?:\.([0-9]+))?(?: ?([Zz]|[Uu][Tt][Cc]|[+-](?:(?:0[0-9]|1[0-3])(?::?[0-5][0-9])?|14(?::?00)?)))?)?$'" +
+            ") AS p) m " +
+            "CROSS JOIN LATERAL (SELECT replace(p[10], ':', '') AS z) o " +
             "CROSS JOIN LATERAL (SELECT " +
-            @"CASE WHEN value !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}(T([01][0-9]|2[0-3]):[0-5][0-9](:[0-5][0-9](\.[0-9]{1,7})?)?(Z|[+-](0[0-9]|1[0-3])(:?[0-5][0-9])?|[+-]14(:?00)?)?)?$' " +
-            "OR NOT pg_input_is_valid(value, 'timestamptz') THEN NULL " +
-            "WHEN value ~ 'T.*(Z|[+-][0-9]{2}(:?[0-9]{2})?)$' THEN value::timestamptz " +
-            "ELSE value::timestamp AT TIME ZONE 'UTC' END AS at) a " +
+            "CASE WHEN p IS NULL OR NOT pg_input_is_valid(p[1] || '-' || lpad(p[2], 2, '0') || '-' || lpad(p[3], 2, '0'), 'date') THEN NULL " +
+            "ELSE (make_timestamp(p[1]::int, p[2]::int, p[3]::int, 0, 0, 0) " +
+            "+ make_interval(hours => coalesce(p[6], p[4], '0')::int, mins => coalesce(p[7], p[5], '0')::int, secs => coalesce(p[8], '0')::int) " +
+            "+ coalesce(rpad(left(p[9], 6), 6, '0')::int, 0) * interval '1 microsecond') AT TIME ZONE 'UTC' " +
+            "- CASE WHEN z ~ '^[+-]' THEN (substr(z, 1, 1) || '1')::int * " +
+            "(substr(z, 2, 2)::int * 60 + coalesce(nullif(substr(z, 4, 2), '')::int, 0)) * interval '1 minute' " +
+            "ELSE interval '0' END END AS at) a " +
             $"WHERE {filtered}) listed " +
             "WHERE $3::timestamptz IS NULL OR dated >= $3 " +
             "ORDER BY dated DESC NULLS LAST, id LIMIT $1",

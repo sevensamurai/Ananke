@@ -147,8 +147,10 @@ public sealed class RoutedAgentModel : IStreamingAgentModel, IModelContextResolv
         AgentRequest request, AgentResponse response, CancellationToken ct)
     {
         // The recorder check stays here rather than being left to ReportCostAsync so a run
-        // without one does not pay for ResolveCostRates.
-        if (_costResolver is null || response.Usage is null || UsageRecording.Current is null)
+        // without one does not pay for ResolveCostRates. A response already charged came from a
+        // cost-resolving router nested in this one, which reported the call's cost.
+        if (_costResolver is null || response.Usage is null || UsageRecording.Current is null
+            || UsageRecording.IsChargedByRouter(response))
             return Task.CompletedTask;
 
         var rates = _costResolver.ResolveCostRates(request);

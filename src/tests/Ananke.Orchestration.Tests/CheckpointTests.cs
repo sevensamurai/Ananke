@@ -1,3 +1,4 @@
+using Ananke.Abstractions.Distributed;
 using Ananke.Orchestration.Workflows;
 using Ananke.Orchestration.Checkpointing;
 using Microsoft.Extensions.Time.Testing;
@@ -151,6 +152,36 @@ public class CheckpointTests
         await Should.ThrowAsync<InvalidOperationException>(
             () => workflow.ResumeAsync("nonexistent-id"));
     }
+
+    [Test]
+    public async Task ResumeAsync_CheckpointNoLongerReadsAsTState_ThrowsNamingExecutionAndType()
+    {
+        await using var adapter = new InMemoryDistributedLock();
+        var store = new KeyValueCheckpointStore(adapter, "test:checkpoint");
+        var execution = await new Workflow<CounterState>("changed-shape")
+            .Job("a", (s, _) => Task.FromResult(s with { Value = 1 }))
+            .Job("boom", (_, _) => throw new InvalidOperationException("stop"))
+            .Chain("a", "boom", Workflow.End)
+            .UseCheckpointing(store)
+            .RunAsync(new CounterState());
+        execution.Status.ShouldBe(ExecutionStatus.Faulted);
+        (await store.ExistsAsync(execution.Id)).ShouldBeTrue();
+
+        var changed = new Workflow<ValueAsText>("changed-shape")
+            .Job("a", (s, _) => Task.FromResult(s))
+            .Job("boom", (s, _) => Task.FromResult(s))
+            .Chain("a", "boom", Workflow.End)
+            .UseCheckpointing(store);
+        var expected = $"No checkpoint found for execution '{execution.Id}', or its state no longer reads as {nameof(ValueAsText)}.";
+
+        (await Should.ThrowAsync<InvalidOperationException>(() => changed.ResumeAsync(execution.Id)))
+            .Message.ShouldBe(expected);
+        (await Should.ThrowAsync<InvalidOperationException>(() => changed.ResumeAsync(execution.Id, s => s)))
+            .Message.ShouldBe(expected);
+    }
+
+    /// <summary><see cref="CounterState"/> with its number now text: a saved counter no longer reads as this.</summary>
+    private sealed record ValueAsText(string Value);
 
     [Test]
     public async Task Checkpoint_SerializesFullStateAsJson()

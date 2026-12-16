@@ -35,6 +35,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\Ananke.Orchestration.Knowledge.Tests\Listing\DateForms.cs" Link="DateForms.cs" />
     <ProjectReference Include="..\..\Ananke.Orchestration\Ananke.Orchestration.csproj" />
     <ProjectReference Include="..\..\Ananke.Design\Ananke.Design.csproj" />
     <ProjectReference Include="..\..\Ananke\Ananke.csproj" />
