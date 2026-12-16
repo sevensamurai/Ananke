@@ -62,6 +62,54 @@ public class BudgetTests
         cost.ShouldBe(0.025m);
     }
 
+    [Test]
+    public void BudgetConfig_EstimateCost_WithCacheRates_PricesEachInputPartAtItsRate()
+    {
+        var config = new BudgetConfig
+        {
+            MaxCost = 1.0m,
+            CostPer1KInputTokens = 0.01m,
+            CostPer1KOutputTokens = 0.03m,
+            CostPer1KCachedInputTokens = 0.001m,
+            CostPer1KCacheWriteTokens = 0.0125m
+        };
+        // 10,000 input tokens: 6,000 read from the cache, 2,000 written to it, 2,000 neither.
+        var usage = new TokenUsage
+        {
+            InputTokens = 10_000,
+            OutputTokens = 500,
+            CachedInputTokens = 6_000,
+            CacheWriteTokens = 2_000
+        };
+
+        // (2 * 0.01) + (6 * 0.001) + (2 * 0.0125) + (0.5 * 0.03) = 0.02 + 0.006 + 0.025 + 0.015
+        config.EstimateCost(usage).ShouldBe(0.066m);
+    }
+
+    [Test]
+    public void BudgetConfig_EstimateCost_WithoutCacheRates_PricesCacheTokensAsInput()
+    {
+        var config = new BudgetConfig { MaxCost = 1.0m, CostPer1KInputTokens = 0.01m, CostPer1KOutputTokens = 0.03m };
+        var usage = new TokenUsage
+        {
+            InputTokens = 10_000,
+            OutputTokens = 500,
+            CachedInputTokens = 6_000,
+            CacheWriteTokens = 2_000
+        };
+
+        // What the flat input and output rates gave before cache rates existed.
+        config.EstimateCost(usage).ShouldBe((10m * 0.01m) + (0.5m * 0.03m));
+    }
+
+    [Test]
+    public void BudgetConfig_HasFallbackRates_OnlyCacheRates_IsFalse()
+    {
+        var config = new BudgetConfig { MaxCost = 1.0m, CostPer1KCachedInputTokens = 0.001m, CostPer1KCacheWriteTokens = 0.0125m };
+
+        config.HasFallbackRates.ShouldBeFalse("with no input or output rate, every other token would cost nothing");
+    }
+
     // ── TokenUsage accumulates across multiple jobs ─────────────
 
     [Test]

@@ -142,7 +142,9 @@ public sealed class TextAgentJob<TState> : IJob<TState>, IProfileAwareJob
         /// (<see cref="AgentRequest.ReasoningEffort"/>). Leave unset to let the provider apply its own default.
         /// </summary>
         /// <remarks>
-        /// A level the model does not accept is refused by its provider, not changed to one it does.
+        /// A level the model does not accept is refused by its provider, not changed to one it does. OpenAI's GPT-5.6
+        /// line rejects function tools together with <c>reasoning_effort</c> on the chat completions route, so such a
+        /// job with tools is refused there.
         /// </remarks>
         public Builder WithReasoningEffort(ReasoningEffort effort)
         {

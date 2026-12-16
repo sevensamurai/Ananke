@@ -309,7 +309,7 @@ public static class ModelCatalog
 
         /// <summary>o3 — frontier reasoning model.</summary>
         public static ModelProfileTemplate O3 { get; } =
-            CreateTemplate(Models.OpenAI.O3, FrontierModel, intelligenceTier: 5, maxContextTokens: 200_000, speedTier: 1, family: "o");
+            CreateTemplate(Models.OpenAI.O3, FrontierModel | ModelCapability.ReasoningEffort, intelligenceTier: 5, maxContextTokens: 200_000, speedTier: 1, family: "o");
 
         /// <summary>GPT-4o — prior-gen frontier model.</summary>
         public static ModelProfileTemplate Gpt4o { get; } =
@@ -321,78 +321,78 @@ public static class ModelCatalog
 
         /// <summary>GPT-5 — prior-gen reasoning and coding model.</summary>
         public static ModelProfileTemplate Gpt5 { get; } =
-            CreateTemplate(Models.OpenAI.Gpt5, FrontierModel, intelligenceTier: 4, maxContextTokens: 400_000, speedTier: 3, family: "gpt");
+            CreateTemplate(Models.OpenAI.Gpt5, FrontierModel | ModelCapability.ReasoningEffort, intelligenceTier: 4, maxContextTokens: 400_000, speedTier: 3, family: "gpt");
 
         /// <summary>GPT-5 Mini — prior-gen fast, cost-efficient reasoning.</summary>
         public static ModelProfileTemplate Gpt5Mini { get; } =
-            CreateTemplate(Models.OpenAI.Gpt5Mini, FullModel | ModelCapability.Reasoning, intelligenceTier: 3, maxContextTokens: 400_000, speedTier: 4, family: "gpt");
+            CreateTemplate(Models.OpenAI.Gpt5Mini, FullModel | ModelCapability.Reasoning | ModelCapability.ReasoningEffort, intelligenceTier: 3, maxContextTokens: 400_000, speedTier: 4, family: "gpt");
 
         /// <summary>GPT-5 Nano — prior-gen smallest, cheapest.</summary>
         public static ModelProfileTemplate Gpt5Nano { get; } =
-            CreateTemplate(Models.OpenAI.Gpt5Nano, FullModel | ModelCapability.Reasoning, intelligenceTier: 2, maxContextTokens: 400_000, speedTier: 5, family: "gpt");
+            CreateTemplate(Models.OpenAI.Gpt5Nano, FullModel | ModelCapability.Reasoning | ModelCapability.ReasoningEffort, intelligenceTier: 2, maxContextTokens: 400_000, speedTier: 5, family: "gpt");
 
         /// <summary>GPT-5.2 — prior-gen incremental update over GPT-5.</summary>
         public static ModelProfileTemplate Gpt52 { get; } =
-            CreateTemplate(Models.OpenAI.Gpt52, FrontierModel, intelligenceTier: 4, maxContextTokens: 400_000, speedTier: 3, family: "gpt");
+            CreateTemplate(Models.OpenAI.Gpt52, FrontierModel | ModelCapability.ReasoningEffort, intelligenceTier: 4, maxContextTokens: 400_000, speedTier: 3, family: "gpt");
 
         /// <summary>GPT-5.4 — legacy, 1M-class context.</summary>
         public static ModelProfileTemplate Gpt54 { get; } =
-            CreateTemplate(Models.OpenAI.Gpt54, FrontierModel, intelligenceTier: 5, maxContextTokens: 1_050_000, speedTier: 2, family: "gpt");
+            CreateTemplate(Models.OpenAI.Gpt54, FrontierModel | ModelCapability.ReasoningEffort, intelligenceTier: 5, maxContextTokens: 1_050_000, speedTier: 2, family: "gpt");
 
         /// <summary>GPT-5.4 Mini — legacy, fast distillation of GPT-5.4.</summary>
         public static ModelProfileTemplate Gpt54Mini { get; } =
-            CreateTemplate(Models.OpenAI.Gpt54Mini, FullModel | ModelCapability.Reasoning, intelligenceTier: 4, maxContextTokens: 400_000, speedTier: 4, family: "gpt");
+            CreateTemplate(Models.OpenAI.Gpt54Mini, FullModel | ModelCapability.Reasoning | ModelCapability.ReasoningEffort, intelligenceTier: 4, maxContextTokens: 400_000, speedTier: 4, family: "gpt");
 
         /// <summary>GPT-5.4 Nano — deprecated, fastest, cheapest of the 5.4 line.</summary>
         public static ModelProfileTemplate Gpt54Nano { get; } =
-            CreateTemplate(Models.OpenAI.Gpt54Nano, FullModel | ModelCapability.Reasoning, intelligenceTier: 3, maxContextTokens: 400_000, speedTier: 5, family: "gpt");
+            CreateTemplate(Models.OpenAI.Gpt54Nano, FullModel | ModelCapability.Reasoning | ModelCapability.ReasoningEffort, intelligenceTier: 3, maxContextTokens: 400_000, speedTier: 5, family: "gpt");
 
         /// <summary>GPT-5.5 — legacy flagship for complex reasoning and coding.</summary>
         public static ModelProfileTemplate Gpt55 { get; } =
-            CreateTemplate(Models.OpenAI.Gpt55, FrontierModel, intelligenceTier: 5, maxContextTokens: 1_000_000, speedTier: 2, family: "gpt");
+            CreateTemplate(Models.OpenAI.Gpt55, FrontierModel | ModelCapability.ReasoningEffort, intelligenceTier: 5, maxContextTokens: 1_000_000, speedTier: 2, family: "gpt");
 
         /// <summary>GPT-5.6 Sol — current-gen flagship: frontier reasoning for coding, research, and agentic/computer-use work, 1.05M-class context.</summary>
         public static ModelProfileTemplate Gpt56Sol { get; } =
-            CreateTemplate(Models.OpenAI.Gpt56Sol, FrontierModel, intelligenceTier: 5, maxContextTokens: 1_050_000, speedTier: 2, family: "gpt");
+            CreateTemplate(Models.OpenAI.Gpt56Sol, FrontierModel | ModelCapability.ReasoningEffort, intelligenceTier: 5, maxContextTokens: 1_050_000, speedTier: 2, family: "gpt");
 
         /// <summary>GPT-5.6 Terra — current-gen, balances capability and cost (mini-tier equivalent).</summary>
         public static ModelProfileTemplate Gpt56Terra { get; } =
-            CreateTemplate(Models.OpenAI.Gpt56Terra, FullModel | ModelCapability.Reasoning, intelligenceTier: 4, maxContextTokens: 1_050_000, speedTier: 4, family: "gpt");
+            CreateTemplate(Models.OpenAI.Gpt56Terra, FullModel | ModelCapability.Reasoning | ModelCapability.ReasoningEffort, intelligenceTier: 4, maxContextTokens: 1_050_000, speedTier: 4, family: "gpt");
 
         /// <summary>GPT-5.6 Luna — current-gen fastest, lowest-cost of the 5.6 line (nano-tier equivalent).</summary>
         public static ModelProfileTemplate Gpt56Luna { get; } =
-            CreateTemplate(Models.OpenAI.Gpt56Luna, FullModel | ModelCapability.Reasoning, intelligenceTier: 3, maxContextTokens: 1_050_000, speedTier: 5, family: "gpt");
+            CreateTemplate(Models.OpenAI.Gpt56Luna, FullModel | ModelCapability.Reasoning | ModelCapability.ReasoningEffort, intelligenceTier: 3, maxContextTokens: 1_050_000, speedTier: 5, family: "gpt");
 
         // The GPT-6 line: windows as OpenAI reports them (1.05M in, 128K out). Capabilities and tiers
         // follow the matching GPT-5.6 tier (Sol, Terra, Luna), with Astra as the flagship.
 
         /// <summary>GPT-6 Sol — frontier reasoning, 1.05M context, 128K output.</summary>
         public static ModelProfileTemplate Gpt6Sol { get; } =
-            CreateTemplate(Models.OpenAI.Gpt6Sol, FrontierModel, intelligenceTier: 5, maxContextTokens: 1_050_000, speedTier: 2, family: "gpt");
+            CreateTemplate(Models.OpenAI.Gpt6Sol, FrontierModel | ModelCapability.ReasoningEffort, intelligenceTier: 5, maxContextTokens: 1_050_000, speedTier: 2, family: "gpt");
 
         /// <summary>GPT-6 Luna — fastest, lowest-cost of the GPT-6 line, 1.05M context, 128K output.</summary>
         public static ModelProfileTemplate Gpt6Luna { get; } =
-            CreateTemplate(Models.OpenAI.Gpt6Luna, FullModel | ModelCapability.Reasoning, intelligenceTier: 3, maxContextTokens: 1_050_000, speedTier: 5, family: "gpt");
+            CreateTemplate(Models.OpenAI.Gpt6Luna, FullModel | ModelCapability.Reasoning | ModelCapability.ReasoningEffort, intelligenceTier: 3, maxContextTokens: 1_050_000, speedTier: 5, family: "gpt");
 
         /// <summary>GPT-6 Astra — flagship of the first GPT-6 release, 1.05M context, 128K output.</summary>
         public static ModelProfileTemplate Gpt6Astra { get; } =
-            CreateTemplate(Models.OpenAI.Gpt6Astra, FrontierModel, intelligenceTier: 5, maxContextTokens: 1_050_000, speedTier: 1, family: "gpt");
+            CreateTemplate(Models.OpenAI.Gpt6Astra, FrontierModel | ModelCapability.ReasoningEffort, intelligenceTier: 5, maxContextTokens: 1_050_000, speedTier: 1, family: "gpt");
 
         /// <summary>GPT-6.1 Sol — frontier reasoning, 1.05M context, 128K output.</summary>
         public static ModelProfileTemplate Gpt61Sol { get; } =
-            CreateTemplate(Models.OpenAI.Gpt61Sol, FrontierModel, intelligenceTier: 5, maxContextTokens: 1_050_000, speedTier: 2, family: "gpt");
+            CreateTemplate(Models.OpenAI.Gpt61Sol, FrontierModel | ModelCapability.ReasoningEffort, intelligenceTier: 5, maxContextTokens: 1_050_000, speedTier: 2, family: "gpt");
 
         /// <summary>GPT-6.1 Terra — balances capability and cost, 1.05M context, 128K output.</summary>
         public static ModelProfileTemplate Gpt61Terra { get; } =
-            CreateTemplate(Models.OpenAI.Gpt61Terra, FullModel | ModelCapability.Reasoning, intelligenceTier: 4, maxContextTokens: 1_050_000, speedTier: 4, family: "gpt");
+            CreateTemplate(Models.OpenAI.Gpt61Terra, FullModel | ModelCapability.Reasoning | ModelCapability.ReasoningEffort, intelligenceTier: 4, maxContextTokens: 1_050_000, speedTier: 4, family: "gpt");
 
         /// <summary>GPT-6.2 Sol — balances intelligence and cost at the frontier, 1.05M context, 128K output.</summary>
         public static ModelProfileTemplate Gpt62Sol { get; } =
-            CreateTemplate(Models.OpenAI.Gpt62Sol, FrontierModel, intelligenceTier: 5, maxContextTokens: 1_050_000, speedTier: 2, family: "gpt");
+            CreateTemplate(Models.OpenAI.Gpt62Sol, FrontierModel | ModelCapability.ReasoningEffort, intelligenceTier: 5, maxContextTokens: 1_050_000, speedTier: 2, family: "gpt");
 
         /// <summary>GPT-6.2 Astra — OpenAI's flagship, 1.05M context, 128K output.</summary>
         public static ModelProfileTemplate Gpt62Astra { get; } =
-            CreateTemplate(Models.OpenAI.Gpt62Astra, FrontierModel, intelligenceTier: 5, maxContextTokens: 1_050_000, speedTier: 1, family: "gpt");
+            CreateTemplate(Models.OpenAI.Gpt62Astra, FrontierModel | ModelCapability.ReasoningEffort, intelligenceTier: 5, maxContextTokens: 1_050_000, speedTier: 1, family: "gpt");
 
 #pragma warning restore ANNKE001
 
@@ -417,47 +417,47 @@ public static class ModelCatalog
 
         /// <summary>Claude Opus 4.8 — prior-generation frontier reasoning model.</summary>
         public static ModelProfileTemplate ClaudeOpus4_8 { get; } =
-            Caching(CreateTemplate(Models.Anthropic.Opus48, FrontierModel, intelligenceTier: 5, maxContextTokens: 1_000_000, speedTier: 2, family: "claude"), read: 0.1m);
+            Caching(CreateTemplate(Models.Anthropic.Opus48, FrontierModel | ModelCapability.ReasoningEffort, intelligenceTier: 5, maxContextTokens: 1_000_000, speedTier: 2, family: "claude"), read: 0.1m);
 
         /// <summary>Claude Sonnet 4.6 — prior-generation balanced frontier model.</summary>
         public static ModelProfileTemplate ClaudeSonnet4_6 { get; } =
-            Caching(CreateTemplate(Models.Anthropic.Sonnet46, FrontierModel, intelligenceTier: 4, maxContextTokens: 1_000_000, speedTier: 3, family: "claude"), read: 0.1m);
+            Caching(CreateTemplate(Models.Anthropic.Sonnet46, FrontierModel | ModelCapability.ReasoningEffort, intelligenceTier: 4, maxContextTokens: 1_000_000, speedTier: 3, family: "claude"), read: 0.1m);
 
-        /// <summary>Claude Haiku 4.5 — legacy fast model (no Reasoning, by design).</summary>
+        /// <summary>Claude Haiku 4.5 — legacy fast model (no Reasoning, by design; refuses an effort setting).</summary>
         public static ModelProfileTemplate ClaudeHaiku4_5 { get; } =
             Caching(CreateTemplate(Models.Anthropic.Haiku45, FullModel | ModelCapability.Vision, intelligenceTier: 3, maxContextTokens: 200_000, speedTier: 5, family: "claude"), read: 0.1m);
 
         /// <summary>Claude Sonnet 5 — legacy balanced frontier model.</summary>
         public static ModelProfileTemplate ClaudeSonnet5 { get; } =
-            Caching(CreateTemplate(Models.Anthropic.Sonnet5, FrontierModel, intelligenceTier: 4, maxContextTokens: 1_000_000, speedTier: 3, family: "claude"), read: 0.1m);
+            Caching(CreateTemplate(Models.Anthropic.Sonnet5, FrontierModel | ModelCapability.ReasoningEffort, intelligenceTier: 4, maxContextTokens: 1_000_000, speedTier: 3, family: "claude"), read: 0.1m);
 
         /// <summary>Claude Opus 5 — legacy, complex agentic coding and enterprise work.</summary>
         public static ModelProfileTemplate ClaudeOpus5 { get; } =
-            Caching(CreateTemplate(Models.Anthropic.Opus5, FrontierModel, intelligenceTier: 5, maxContextTokens: 1_000_000, speedTier: 2, family: "claude"), read: 0.1m);
+            Caching(CreateTemplate(Models.Anthropic.Opus5, FrontierModel | ModelCapability.ReasoningEffort, intelligenceTier: 5, maxContextTokens: 1_000_000, speedTier: 2, family: "claude"), read: 0.1m);
 
         /// <summary>Claude Fable 5 — legacy Mythos-class frontier model, complex reasoning.</summary>
         public static ModelProfileTemplate ClaudeFable5 { get; } =
-            Caching(CreateTemplate(Models.Anthropic.Fable5, FrontierModel, intelligenceTier: 5, maxContextTokens: 1_000_000, speedTier: 2, family: "claude"), read: 0.1m);
+            Caching(CreateTemplate(Models.Anthropic.Fable5, FrontierModel | ModelCapability.ReasoningEffort, intelligenceTier: 5, maxContextTokens: 1_000_000, speedTier: 2, family: "claude"), read: 0.1m);
 
         /// <summary>Claude Sonnet 5.5 — current generation, the best combination of speed and intelligence.</summary>
         public static ModelProfileTemplate ClaudeSonnet5_5 { get; } =
-            Caching(CreateTemplate(Models.Anthropic.Sonnet55, FrontierModel, intelligenceTier: 4, maxContextTokens: 1_000_000, speedTier: 3, family: "claude"), read: 0.05m);
+            Caching(CreateTemplate(Models.Anthropic.Sonnet55, FrontierModel | ModelCapability.ReasoningEffort, intelligenceTier: 4, maxContextTokens: 1_000_000, speedTier: 3, family: "claude"), read: 0.05m);
 
         /// <summary>Claude Opus 5.5 — current generation, long-running agentic coding and knowledge work.</summary>
         public static ModelProfileTemplate ClaudeOpus5_5 { get; } =
-            Caching(CreateTemplate(Models.Anthropic.Opus55, FrontierModel, intelligenceTier: 5, maxContextTokens: 1_000_000, speedTier: 2, family: "claude"), read: 0.05m);
+            Caching(CreateTemplate(Models.Anthropic.Opus55, FrontierModel | ModelCapability.ReasoningEffort, intelligenceTier: 5, maxContextTokens: 1_000_000, speedTier: 2, family: "claude"), read: 0.05m);
 
         /// <summary>Claude Fable 5.1 — legacy, demanding reasoning and long-horizon agentic work.</summary>
         public static ModelProfileTemplate ClaudeFable5_1 { get; } =
-            Caching(CreateTemplate(Models.Anthropic.Fable51, FrontierModel, intelligenceTier: 5, maxContextTokens: 1_000_000, speedTier: 2, family: "claude"), read: 0.025m);
+            Caching(CreateTemplate(Models.Anthropic.Fable51, FrontierModel | ModelCapability.ReasoningEffort, intelligenceTier: 5, maxContextTokens: 1_000_000, speedTier: 2, family: "claude"), read: 0.025m);
 
         /// <summary>Claude Haiku 5.5 — current-generation fast model, with adaptive thinking.</summary>
         public static ModelProfileTemplate ClaudeHaiku5_5 { get; } =
-            Caching(CreateTemplate(Models.Anthropic.Haiku55, FrontierModel, intelligenceTier: 3, maxContextTokens: 1_000_000, speedTier: 5, family: "claude"), read: 0.1m);
+            Caching(CreateTemplate(Models.Anthropic.Haiku55, FrontierModel | ModelCapability.ReasoningEffort, intelligenceTier: 3, maxContextTokens: 1_000_000, speedTier: 5, family: "claude"), read: 0.1m);
 
         /// <summary>Claude Fable 5.2 — current generation, Anthropic's most capable widely released model.</summary>
         public static ModelProfileTemplate ClaudeFable5_2 { get; } =
-            Caching(CreateTemplate(Models.Anthropic.Fable52, FrontierModel, intelligenceTier: 5, maxContextTokens: 1_000_000, speedTier: 2, family: "claude"), read: 0.025m);
+            Caching(CreateTemplate(Models.Anthropic.Fable52, FrontierModel | ModelCapability.ReasoningEffort, intelligenceTier: 5, maxContextTokens: 1_000_000, speedTier: 2, family: "claude"), read: 0.025m);
 
         // Anthropic prices prompt-cache tokens against the input rate: a read at a fraction of it that differs by
         // model, a write at the default five-minute lifetime at 1.25 times it.
@@ -483,10 +483,12 @@ public static class ModelCatalog
         /// API reports, which is half what this entry used to claim.
         /// </summary>
         public static ModelProfileTemplate Gemini3_1Pro { get; } =
-            CreateTemplate(Models.Google.Gemini31Pro, FrontierModel | ModelCapability.AudioInput | ModelCapability.VideoInput, intelligenceTier: 5, maxContextTokens: 1_048_576, speedTier: 2, family: "gemini");
+            CreateTemplate(Models.Google.Gemini31Pro, FrontierModel | ModelCapability.AudioInput | ModelCapability.VideoInput | ModelCapability.ReasoningEffort, intelligenceTier: 5, maxContextTokens: 1_048_576, speedTier: 2, family: "gemini");
 
         // Gemini3_1Flash (gemini-3.1-flash) was removed — the API answers 404 for it. See
         // docs/reference/model-deprecations.md.
+
+        // Gemini 2.5 takes a thinking budget, not the thinking level an effort is sent as: no ReasoningEffort.
 
         /// <summary>Gemini 2.5 Pro — frontier reasoning model with 1M context.</summary>
         public static ModelProfileTemplate Gemini2_5Pro { get; } =
@@ -507,16 +509,16 @@ public static class ModelCatalog
         /// baseline; nothing independent has confirmed them.
         /// </summary>
         public static ModelProfileTemplate Gemini3_7Flash { get; } =
-            CreateTemplate(Models.Google.Gemini37Flash, FrontierModel | ModelCapability.AudioInput | ModelCapability.VideoInput, intelligenceTier: 5, maxContextTokens: 1_048_576, speedTier: 4, family: "gemini");
+            CreateTemplate(Models.Google.Gemini37Flash, FrontierModel | ModelCapability.AudioInput | ModelCapability.VideoInput | ModelCapability.ReasoningEffort, intelligenceTier: 5, maxContextTokens: 1_048_576, speedTier: 4, family: "gemini");
 
         /// <summary>Gemini 3.5 Flash — legacy, superseded by Gemini 3.6 Flash, still fully supported.</summary>
         public static ModelProfileTemplate Gemini3_5Flash { get; } =
-            CreateTemplate(Models.Google.Gemini35Flash, FrontierModel | ModelCapability.AudioInput | ModelCapability.VideoInput, intelligenceTier: 5, maxContextTokens: 1_000_000, speedTier: 4, family: "gemini");
+            CreateTemplate(Models.Google.Gemini35Flash, FrontierModel | ModelCapability.AudioInput | ModelCapability.VideoInput | ModelCapability.ReasoningEffort, intelligenceTier: 5, maxContextTokens: 1_000_000, speedTier: 4, family: "gemini");
 
         /// <summary>Gemini 3.1 Flash-Lite — legacy, superseded by Gemini 3.5 Flash-Lite, still fully supported.</summary>
         public static ModelProfileTemplate Gemini3_1FlashLite { get; } =
             CreateTemplate(Models.Google.Gemini31FlashLite,
-                FullModel | ModelCapability.Vision | ModelCapability.AudioInput | ModelCapability.VideoInput,
+                FullModel | ModelCapability.Vision | ModelCapability.AudioInput | ModelCapability.VideoInput | ModelCapability.ReasoningEffort,
                 intelligenceTier: 2, maxContextTokens: 1_000_000, speedTier: 5, family: "gemini");
 
         /// <summary>
@@ -525,7 +527,7 @@ public static class ModelCatalog
         /// models-page name listing.
         /// </summary>
         public static ModelProfileTemplate Gemini3_6Flash { get; } =
-            CreateTemplate(Models.Google.Gemini36Flash, FrontierModel | ModelCapability.AudioInput | ModelCapability.VideoInput, intelligenceTier: 5, maxContextTokens: 1_000_000, speedTier: 4, family: "gemini");
+            CreateTemplate(Models.Google.Gemini36Flash, FrontierModel | ModelCapability.AudioInput | ModelCapability.VideoInput | ModelCapability.ReasoningEffort, intelligenceTier: 5, maxContextTokens: 1_000_000, speedTier: 4, family: "gemini");
 
         /// <summary>
         /// Gemini 3.5 Flash-Lite — current-gen, most cost-effective Gemini model, high-throughput.
@@ -534,7 +536,7 @@ public static class ModelCatalog
         /// </summary>
         public static ModelProfileTemplate Gemini3_5FlashLite { get; } =
             CreateTemplate(Models.Google.Gemini35FlashLite,
-                FullModel | ModelCapability.Vision | ModelCapability.AudioInput | ModelCapability.VideoInput,
+                FullModel | ModelCapability.Vision | ModelCapability.AudioInput | ModelCapability.VideoInput | ModelCapability.ReasoningEffort,
                 intelligenceTier: 2, maxContextTokens: 1_000_000, speedTier: 5, family: "gemini");
 
         // Gemini 3.8 Flash and the Gemini 4 line: windows as the API reports them. Capabilities and
@@ -543,19 +545,19 @@ public static class ModelCatalog
 
         /// <summary>Gemini 3.8 Flash — 1,048,576-token window, 65,536-token output.</summary>
         public static ModelProfileTemplate Gemini3_8Flash { get; } =
-            CreateTemplate(Models.Google.Gemini38Flash, FrontierModel | ModelCapability.AudioInput | ModelCapability.VideoInput, intelligenceTier: 5, maxContextTokens: 1_048_576, speedTier: 4, family: "gemini");
+            CreateTemplate(Models.Google.Gemini38Flash, FrontierModel | ModelCapability.AudioInput | ModelCapability.VideoInput | ModelCapability.ReasoningEffort, intelligenceTier: 5, maxContextTokens: 1_048_576, speedTier: 4, family: "gemini");
 
         /// <summary>Gemini 4 Carbon — strongest reasoning, 1,048,576-token window, 32,768-token output.</summary>
         public static ModelProfileTemplate Gemini4Carbon { get; } =
-            CreateTemplate(Models.Google.Gemini4Carbon, FrontierModel | ModelCapability.AudioInput | ModelCapability.VideoInput, intelligenceTier: 5, maxContextTokens: 1_048_576, speedTier: 2, family: "gemini");
+            CreateTemplate(Models.Google.Gemini4Carbon, FrontierModel | ModelCapability.AudioInput | ModelCapability.VideoInput | ModelCapability.ReasoningEffort, intelligenceTier: 5, maxContextTokens: 1_048_576, speedTier: 2, family: "gemini");
 
         /// <summary>Gemini 4 Argon — efficient frontier reasoning, 1,048,576-token window, 32,768-token output.</summary>
         public static ModelProfileTemplate Gemini4Argon { get; } =
-            CreateTemplate(Models.Google.Gemini4Argon, FrontierModel | ModelCapability.AudioInput | ModelCapability.VideoInput, intelligenceTier: 5, maxContextTokens: 1_048_576, speedTier: 3, family: "gemini");
+            CreateTemplate(Models.Google.Gemini4Argon, FrontierModel | ModelCapability.AudioInput | ModelCapability.VideoInput | ModelCapability.ReasoningEffort, intelligenceTier: 5, maxContextTokens: 1_048_576, speedTier: 3, family: "gemini");
 
         /// <summary>Gemini 4 Hydrogen — the widely available Gemini 4 model, 1,048,576-token window, 65,536-token output.</summary>
         public static ModelProfileTemplate Gemini4Hydrogen { get; } =
-            CreateTemplate(Models.Google.Gemini4Hydrogen, FrontierModel | ModelCapability.AudioInput | ModelCapability.VideoInput, intelligenceTier: 5, maxContextTokens: 1_048_576, speedTier: 4, family: "gemini");
+            CreateTemplate(Models.Google.Gemini4Hydrogen, FrontierModel | ModelCapability.AudioInput | ModelCapability.VideoInput | ModelCapability.ReasoningEffort, intelligenceTier: 5, maxContextTokens: 1_048_576, speedTier: 4, family: "gemini");
 
 #pragma warning restore ANNKE001
 

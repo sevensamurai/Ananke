@@ -43,6 +43,10 @@ public class InMemoryDatedRecordListingTests
         DatedRecordListingCases.ListAsync_OffsetsAndDatesOutOfRange_AreNoDate(new InMemoryKnowledgeStore(new InMemoryEmbedder()));
 
     [Test]
+    public Task ListAsync_DateForms_AreReadAlike() =>
+        DatedRecordListingCases.ListAsync_DateForms_AreReadAlike(new InMemoryKnowledgeStore(new InMemoryEmbedder()));
+
+    [Test]
     public Task ListAsync_ValuesQdrantReadsAsDates_AreNoDate() =>
         DatedRecordListingCases.ListAsync_ValuesQdrantReadsAsDates_AreNoDate(new InMemoryKnowledgeStore(new InMemoryEmbedder()));
 

@@ -23,6 +23,9 @@ public sealed class QdrantServer
 
     public static QdrantClient? Client { get; private set; }
 
+    /// <summary>The address of its gRPC port, for a client of a test's own.</summary>
+    public static Uri? Address { get; private set; }
+
     public static string? Unavailable { get; private set; }
 
     [OneTimeSetUp]
@@ -36,7 +39,8 @@ public sealed class QdrantServer
                 .WithWaitStrategy(Wait.ForUnixContainer().UntilHttpRequestIsSucceeded(r => r.ForPort(HttpPort).ForPath("/readyz")))
                 .Build();
             await _container.StartAsync().WaitAsync(TimeSpan.FromMinutes(3));
-            Client = new QdrantClient(_container.Hostname, _container.GetMappedPublicPort(GrpcPort));
+            Address = new Uri($"http://{_container.Hostname}:{_container.GetMappedPublicPort(GrpcPort)}");
+            Client = new QdrantClient(Address);
         }
         catch (Exception e)
         {

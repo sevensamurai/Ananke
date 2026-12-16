@@ -347,9 +347,11 @@ whose answer has none refuses the option. A different kind of step is a differen
 answer's type, a call to an operation tool ends the step and is its candidate.
 
 **A step can name how hard it reasons.** A node's `Effort`, such as `high`, is a word the plan tier
-reads nothing into and the runner writes into the step's requests: `EffortFields` says which fields of
-the endpoint's own an effort is, for the model the runner runs on. A step that names an effort, run by
-a runner with no `EffortFields`, is refused before any call rather than run at the model's default.
+reads nothing into and the runner writes into the step's requests. With no `EffortFields`, `low`,
+`medium` or `high` (in any case) is sent as the request's `ReasoningEffort`, which the Anthropic, OpenAI
+and Gemini adapters each write as their provider's own setting; any other word is refused before any
+call rather than run at the model's default. `EffortFields`, when given, says which fields of the
+endpoint's own an effort is, for the model the runner runs on, and is used for every effort instead.
 The fields are experimental, under `ANNKEEXP003` (see
 [experimental APIs](../reference/experimental-apis.md)).
 

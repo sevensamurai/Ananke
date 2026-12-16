@@ -1061,7 +1061,7 @@ public sealed class Workflow<TState>
             throw new InvalidOperationException("Checkpointing is not configured. Call UseCheckpointing() first.");
 
         var checkpoint = await _checkpointStore.LoadAsync<TState>(executionId, ct)
-            ?? throw new InvalidOperationException($"No checkpoint found for execution '{executionId}'.");
+            ?? throw NoCheckpoint(executionId);
 
         var definition = Build();
         var runner = _runner ?? new WorkflowRunner(_checkpointStore, tracer: _tracer, storeCompletions: _storeCompletions, usageRecorder: _usageRecorder, recordContent: _recordContent);
@@ -1084,12 +1084,19 @@ public sealed class Workflow<TState>
             throw new InvalidOperationException("Checkpointing is not configured. Call UseCheckpointing() first.");
 
         var checkpoint = await _checkpointStore.LoadAsync<TState>(executionId, ct)
-            ?? throw new InvalidOperationException($"No checkpoint found for execution '{executionId}'.");
+            ?? throw NoCheckpoint(executionId);
 
         var definition = Build();
         var runner = _runner ?? new WorkflowRunner(_checkpointStore, tracer: _tracer, storeCompletions: _storeCompletions, usageRecorder: _usageRecorder, recordContent: _recordContent);
         return await runner.ResumeAsync(definition, checkpoint, stateTransform, ct);
     }
+
+    /// <summary>
+    /// The error for a checkpoint the store does not return: none was saved, it expired, or its state no longer reads
+    /// as <typeparamref name="TState"/> (a changed shape, an interface or abstract type).
+    /// </summary>
+    private static InvalidOperationException NoCheckpoint(string executionId) => new(
+        $"No checkpoint found for execution '{executionId}', or its state no longer reads as {typeof(TState).Name}.");
 
     private void ApplyLifecycleActions()
     {

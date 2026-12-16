@@ -66,7 +66,7 @@ without touching business logic. Concretely:
 - Polly integration provides circuit breakers and custom resilience pipelines
 - OpenTelemetry tracing is emitted automatically for workflows, state transitions, and tool calls
 
-> The current release is 0.9.4, on the way to 1.0. See the
+> The current release is 0.9.5, on the way to 1.0. See the
 > [Roadmap](../about/roadmap.md) for what is complete, what can still change before
 > 1.0, and what is planned.
 

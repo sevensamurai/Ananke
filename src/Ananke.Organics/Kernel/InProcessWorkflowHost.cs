@@ -192,7 +192,12 @@ public sealed class InProcessWorkflowHost : IWorkflowHost
             // under the same name since differs. Its paused copy (paused cells stay in _cells)
             // differs too, and is removed only when the loop ended on its own: it crashed, or
             // returned before its token was cancelled.
-            if (!_cells.TryRemove(KeyValuePair.Create(name, entry)) && ended)
+            // A stop or pause cancels the token source only after taking the entry out of _cells
+            // or replacing it there, and then disposes it itself. Removed here, the entry was
+            // reached by neither, and never will be: its token source is disposed here.
+            if (_cells.TryRemove(KeyValuePair.Create(name, entry)))
+                entry.Cts.Dispose();
+            else if (ended)
                 _cells.TryRemove(KeyValuePair.Create(name, entry with { Paused = true }));
 
             entry.StoppedTcs.TrySetResult();

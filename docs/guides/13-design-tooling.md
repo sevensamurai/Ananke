@@ -209,6 +209,17 @@ scaffold
 var workflow = scaffold.Build();
 ```
 
+`AnthropicAgentModel.Create` registers as a method group with prompt caching off. To have a resolved
+Anthropic model ask for prompt caching on every request, register its four-parameter overload
+through a lambda:
+
+```csharp
+var models = new ModelResolver()
+    .Register("anthropic", "Anthropic",
+        (key, model, endpoint) => AnthropicAgentModel.Create(key, model, endpoint, promptCaching: true))
+    .Resolve(manifest, key => config[key]);
+```
+
 ### Model Validation
 
 `ModelCatalog.Validate(provider, model)` checks a manifest's `model:` string against the known

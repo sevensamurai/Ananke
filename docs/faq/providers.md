@@ -70,7 +70,7 @@ provider implementations (`OpenAIChatAgentModel`, `AnthropicAgentModel`, `Gemini
 `A2AAgentModel`) implement this interface. You can also implement it yourself to wrap any
 model or API. Set `AgentResponse.StopReason` on what you return: an agent job checks a reply
 whose stop reason is `Unknown` for runaway repetition, so a reply asked to repeat rows can end
-the run as a loop.
+the run as a loop, and `CachingAgentModel` caches only a reply whose stop reason is `EndTurn`.
 
 ---
 

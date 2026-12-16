@@ -12,7 +12,7 @@
 - [Workflows](docs/guides/02-workflows.md): `Workflow<TState>` builder, `Job`, `Then`, `Fork`, `Join`, `SubFlow`, `Decide`, `DecideWithAgent`, event streaming
 - [Agents](docs/guides/03-agents.md): `AgentJob`, OpenAI / Anthropic / Google / local providers, Anthropic prompt caching, reasoning effort (`WithReasoningEffort`), structured output, `ModelCapability`, multimodal messages
 - [Tools](docs/guides/04-tools.md): `ToolKit`, typed parameters, `ToolResult.Ok` / `ToolResult.Error`, effective descriptions
-- [Streaming Chat](docs/guides/05-streaming-chat.md): `StreamingChatWorkflow`, `ChatSession<S,T>`, SSE endpoints, web UI integration
+- [Streaming Chat](docs/guides/05-streaming-chat.md): `StreamingChatWorkflow`, `ChatSession<S,T>`, reasoning effort (`WithReasoningEffort`), SSE endpoints, web UI integration
 - [Long-Term Memory](docs/guides/06-memory.md): Knowledge pipeline (extract → chunk → embed → store), `KnowledgeBase`, catalog, time-decay reranking
 - [Human-in-the-Loop](docs/guides/07-human-in-the-loop.md): Interrupt before/after a job, checkpointing, resume with modified state
 - [State Machine](docs/guides/08-state-machine.md): `IStateMachine<S,T>` (in-process), `AbstractStateMachine` (distributed), guard conditions, middleware, circuit breaking

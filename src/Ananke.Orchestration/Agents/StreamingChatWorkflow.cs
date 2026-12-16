@@ -46,6 +46,12 @@ public sealed record StreamingChatState
     /// </summary>
     internal HashSet<AgentMessage> Synthetic { get; init; } = new(ReferenceEqualityComparer.Instance);
 
+    /// <summary>
+    /// The tools that returned a non-retryable error in this turn: a later call to one is not run.
+    /// Shared by every copy of one run's state.
+    /// </summary>
+    internal HashSet<string> FailedPermanently { get; init; } = new(StringComparer.Ordinal);
+
     /// <summary>When <c>true</c>, the last generation was interrupted and the agent will be re-invoked.</summary>
     public bool WasInterrupted { get; init; }
 
@@ -84,6 +90,7 @@ public static class StreamingChatWorkflow
         private ToolKit? _toolKit;
         private int _maxToolRounds = AgentJobFactory.DefaultMaxToolRounds;
         private double? _temperature;
+        private ReasoningEffort? _reasoningEffort;
         private Func<string, Task>? _onTextDelta;
         private Func<byte[], string, Task>? _onAudioDelta;
         private Func<string, string, Task>? _onToolCall;
@@ -191,6 +198,21 @@ public static class StreamingChatWorkflow
             return this;
         }
 
+        /// <summary>
+        /// Sets how hard the model reasons on every request this chat makes, tool rounds included
+        /// (<see cref="AgentRequest.ReasoningEffort"/>). Leave unset to let the provider apply its own default.
+        /// </summary>
+        /// <remarks>
+        /// A level the model does not accept is refused by its provider, not changed to one it does. OpenAI's GPT-5.6
+        /// line rejects function tools together with <c>reasoning_effort</c> on the chat completions route, so such a
+        /// chat with tools is refused there.
+        /// </remarks>
+        public Builder WithReasoningEffort(ReasoningEffort effort)
+        {
+            _reasoningEffort = effort;
+            return this;
+        }
+
         /// <summary>Called for each text delta streamed from the model.</summary>
         public Builder OnTextDelta(Func<string, Task> handler)
         {
@@ -234,6 +256,7 @@ public static class StreamingChatWorkflow
             // a chat that always answers identically is a worse chat, so this path does not adopt
             // the deterministic default a workflow job would want.
             var temperature = _temperature;
+            var reasoningEffort = _reasoningEffort;
 
             var model = _model;
             var systemPrompt = _systemPrompt;
@@ -260,7 +283,8 @@ public static class StreamingChatWorkflow
                 {
                     SystemPrompt = systemPrompt,
                     Messages = messages,
-                    Tools = agentToolDefs
+                    Tools = agentToolDefs,
+                    ReasoningEffort = reasoningEffort
                 }, maxContextTokens: null, toolSchemaTokens);
 
             // Shared by "agent" and "limit" — the only difference between them is what goes
@@ -273,7 +297,8 @@ public static class StreamingChatWorkflow
                     SystemPrompt = systemPrompt,
                     Messages = outbound,
                     Tools = agentToolDefs,
-                    Temperature = temperature
+                    Temperature = temperature,
+                    ReasoningEffort = reasoningEffort
                 };
 
                 var fullText = new StringBuilder();
@@ -307,6 +332,9 @@ public static class StreamingChatWorkflow
             // anyway would corrupt the next turn's transcript.
             async Task FinalizeAsync(StreamingChatState state)
             {
+                // The turn is over: a state carried into the next turn starts with every tool callable.
+                state.FailedPermanently.Clear();
+
                 if (state.LastResponse?.RequiresAction != true)
                 {
                     var responseText = state.LastResponse?.Text ?? state.FullText;
@@ -400,6 +428,12 @@ public static class StreamingChatWorkflow
 
                     foreach (var call in state.LastResponse.ToolCalls!)
                     {
+                        if (state.FailedPermanently.Contains(call.FunctionName))
+                        {
+                            state.Messages.Add(AgentMessage.ToolResult(call.Id, ToolDispatch.NotRunAfterFatal));
+                            continue;
+                        }
+
                         if (onToolCall is not null)
                             await onToolCall(call.FunctionName, call.Arguments);
 
@@ -412,7 +446,10 @@ public static class StreamingChatWorkflow
                             await onTool(call.FunctionName, toolResult.Value);
 
                         if (toolResult.IsError && !toolResult.IsRetryable)
+                        {
                             hasNonRetryable = true;
+                            state.FailedPermanently.Add(call.FunctionName);
+                        }
 
                         var carried = toolResult.Value;
                         if (toolOutputPolicy is not null)

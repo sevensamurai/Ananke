@@ -148,11 +148,11 @@ unchanged.
 
 | Aspect | Detail |
 |---|---|
-| **Cache key** | SHA256 hash of `SystemPrompt` + `Messages` + `Tools` + `ResponseFormat` + `MaxOutputTokens` + `ReasoningEffort` + the request's own fields (and the model's `cacheScope`). `Metadata` and `StoreCompletions` are excluded (they don't affect model output). |
+| **Cache key** | SHA256 hash of `SystemPrompt` + `Messages` + `Tools` + `ResponseFormat` + `Temperature` + `MaxOutputTokens` + `ReasoningEffort` + the request's own fields (and the model's `cacheScope`). `Metadata` and `StoreCompletions` are excluded (they don't affect model output). |
 | **Usage of a hit** | A response served from the cache reports zero usage, no tokens and a cost of zero, so it is charged to no `SpendingLimit` or budget; what is stored keeps the usage the provider reported on the first call. |
 | **Streaming** | A streamed reply is stored before its completed chunk is handed on, so a caller that stops reading there (`.Streamed()`) still caches it; a stream abandoned before its completed response caches nothing. |
 | **TTL** | Stored alongside the response as an `ExpiresAt` timestamp. The same TTL is set as the key's expiry, so the store drops expired entries itself; one read after expiry is a miss and is cleaned up. |
-| **Tool-call responses** | Never cached. Responses where `RequiresAction == true` are always fetched fresh, because tool results depend on external state. |
+| **What is cached** | Only a reply that ended normally: `StopReason == EndTurn` (a stop sequence reports `EndTurn` too) and `RequiresAction == false`. A tool call (its results depend on external state), a reply cut off (`MaxTokens`), stopped by a `ContentFilter`, a `Refusal`, or with an `Unknown` stop reason (an A2A task that failed) is returned and always fetched fresh, on `GenerateAsync` and `GenerateStreamAsync` alike. |
 | **Key prefix** | Defaults to `"ananke:llm-cache"`. Configurable via the `keyPrefix` constructor parameter for multi-tenant or multi-model isolation. |
 | **Cache unavailable** | A cache that throws on read or write never fails the call: the read counts as a miss, the response is returned unstored, and each failure is logged as a warning to the `logger` constructor parameter. |
 
@@ -283,7 +283,7 @@ With this ordering:
 - **Cache hit** -- returned instantly, no LLM call, no retry overhead.
 - **Cache miss** -- calls the LLM via the resilient wrapper. If 429 hits,
   retries transparently. Successful response is cached for next time.
-- **Tool-call responses** -- never cached (always fresh), but still retried on 429.
+- **Tool-call, cut-off, filtered, refused or failed responses** -- never cached (always fresh), but still retried on 429.
 
 ### With `CapabilityModelRouter`
 
@@ -531,8 +531,14 @@ discrimination exists for **framework observability**, not for the model.
 - **Don't silently swallow exceptions** — if an error means the workflow cannot
   continue (auth failure, data corruption), let it throw so the caller can
   handle it at the workflow level.
-- **Unknown tools** are returned as `ToolResult.Error` automatically — both
-  `AgentJob` and `StreamingChatWorkflow` handle this for you.
+- **Unknown tools** are answered with a non-retryable `ToolResult.Fatal`
+  automatically, whatever their arguments — `AgentJob`, `TextAgentJob`,
+  `StreamingChatWorkflow` and `AgentRouter` handle this for you.
+- **A non-retryable result is final for the turn.** Within a turn, `AgentJob`,
+  `TextAgentJob` and `StreamingChatWorkflow` don't run again a tool that returned
+  `ToolResult.Fatal`: a repeat call is answered "Not executed: this tool returned
+  a permanent error earlier in this turn." and the other tools stay offered.
+  `AgentRouter` asks for its choice with no tools after one.
 
 ### Tips for effective tool descriptions
 

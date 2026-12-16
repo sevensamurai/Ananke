@@ -112,6 +112,52 @@ public class InMemoryUsageRecorderTests
         snapshot.Usage.OutputTokens.ShouldBe(expected);
         snapshot.AccumulatedCost.ShouldBe(expected * 0.01m);
     }
+
+    [Test]
+    public void Since_KeepsCacheAndReasoningTokens()
+    {
+        static TokenUsage Usage(int scale) => new()
+        {
+            InputTokens = 100 * scale,
+            OutputTokens = 50 * scale,
+            ReasoningTokens = 20 * scale,
+            CachedInputTokens = 60 * scale,
+            CacheWriteTokens = 10 * scale
+        };
+        var baseline = new UsageSnapshot { Usage = Usage(1), UncostedUsage = Usage(1) };
+        var now = new UsageSnapshot { Usage = Usage(3), UncostedUsage = Usage(2) };
+
+        var delta = now.Since(baseline);
+
+        delta.Usage.ShouldBe(Usage(2));
+        delta.UncostedUsage.ShouldBe(Usage(1));
+    }
+
+    [Test]
+    public void Since_CountsNoProviderReported_StayNull()
+    {
+        var delta = new UsageSnapshot { Usage = new TokenUsage { InputTokens = 10 } }.Since(UsageSnapshot.Empty);
+
+        delta.Usage.CachedInputTokens.ShouldBeNull();
+        delta.Usage.CacheWriteTokens.ShouldBeNull();
+        delta.Usage.ReasoningTokens.ShouldBeNull();
+    }
+
+    [Test]
+    public void Since_CacheCountsTheTotalNoLongerCarries_AreNull()
+    {
+        var baseline = new UsageSnapshot
+        {
+            Usage = new TokenUsage { InputTokens = 100, CachedInputTokens = 60, CacheWriteTokens = 10 }
+        };
+        // Saturated: past int.MaxValue input tokens the recorder leaves the cache counts out.
+        var now = new UsageSnapshot { Usage = new TokenUsage { InputTokens = 500 } };
+
+        var delta = now.Since(baseline);
+
+        delta.Usage.CachedInputTokens.ShouldBeNull();
+        delta.Usage.CacheWriteTokens.ShouldBeNull();
+    }
 }
 
 [TestFixture]

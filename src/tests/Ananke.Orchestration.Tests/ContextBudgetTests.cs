@@ -169,6 +169,36 @@ public class ContextBudgetTests
     }
 
     [Test]
+    public async Task AgentJob_WithReasoningEffort_CompactsAgainstTheModelThatTakesTheEffort()
+    {
+        // A cheaper, wider model that refuses an effort is not the one that answers, so its window is not the budget.
+        var wide = ModelProfile.ForTier("wide", new EchoModel(), ModelTier.FullModel, 200_000);
+        var narrow = ModelProfile.ForTier("narrow", new EchoModel(), ModelTier.FullModel, 64);
+        var router = new CapabilityModelRouter(RoutingStrategy.CheapestFit)
+            .AddModel(wide with { CostPer1KTokens = 0.001m })
+            .AddModel(narrow with
+            {
+                Capabilities = ModelTiers.FullModel | ModelCapability.ReasoningEffort,
+                CostPer1KTokens = 0.01m
+            });
+        var observer = new CompactionRecorder();
+
+        var agent = AgentJobFactory.Create<BudgetState>("effortful", router.ToAgentModel())
+            .WithPrompt(s => s.Input)
+            .WithReasoningEffort(ReasoningEffort.High)
+            .WithContextStrategy(new SlidingWindowContextStrategy(maxTokens: 200_000))
+            .MapResult((s, text) => s with { Output = text })
+            .Build();
+
+        using (ContextObserving.BeginScope(observer))
+            await agent.ExecuteAsync(new BudgetState { Input = new string('z', 4_000) });
+
+        observer.Records.ShouldNotBeEmpty();
+        observer.Records[0].Budget.ModelName.ShouldBe("narrow");
+        observer.Records[0].Budget.ModelContextTokens.ShouldBe(64);
+    }
+
+    [Test]
     public async Task AgentJob_WithoutObserver_RecordsNothing()
     {
         var router = new CapabilityModelRouter(RoutingStrategy.BestFit)

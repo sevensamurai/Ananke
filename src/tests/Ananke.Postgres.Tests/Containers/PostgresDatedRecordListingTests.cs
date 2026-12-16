@@ -60,6 +60,11 @@ public class PostgresDatedRecordListingTests
             PostgresDatabase.Require(), new HashedEmbedder(8), new PostgresKnowledgeOptions { Table = PostgresDatabase.NewTable("out_of_range") }));
 
     [Test]
+    public Task ListAsync_DateForms_AreReadAlike() =>
+        DatedRecordListingCases.ListAsync_DateForms_AreReadAlike(new PostgresKnowledgeStore(
+            PostgresDatabase.Require(), new HashedEmbedder(8), new PostgresKnowledgeOptions { Table = PostgresDatabase.NewTable("date_forms") }));
+
+    [Test]
     public Task ListAsync_ValuesQdrantReadsAsDates_AreNoDate() =>
         DatedRecordListingCases.ListAsync_ValuesQdrantReadsAsDates_AreNoDate(new PostgresKnowledgeStore(
             PostgresDatabase.Require(), new HashedEmbedder(8), new PostgresKnowledgeOptions { Table = PostgresDatabase.NewTable("qdrant_dates") }));

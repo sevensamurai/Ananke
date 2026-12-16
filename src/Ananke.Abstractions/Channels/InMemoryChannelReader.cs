@@ -29,6 +29,7 @@ public sealed class InMemoryChannelReader<M, A> : IChannelReader<M, A>
     }
 
     /// <inheritdoc />
+    /// <exception cref="ObjectDisposedException">The reader has been disposed.</exception>
     public Task<bool> ConfigureAsync(ChannelConfig config, IBackgroundWorker<M> consumer, A action, CancellationToken token = default)
     {
         ArgumentNullException.ThrowIfNull(consumer);
@@ -38,6 +39,7 @@ public sealed class InMemoryChannelReader<M, A> : IChannelReader<M, A>
     }
 
     /// <inheritdoc />
+    /// <exception cref="ObjectDisposedException">The reader has been disposed.</exception>
     public Task<bool> ConfigureAsync(ChannelConfig config, IBackgroundWorker<M> consumer, CancellationToken token = default)
     {
         ArgumentNullException.ThrowIfNull(consumer);
@@ -46,16 +48,28 @@ public sealed class InMemoryChannelReader<M, A> : IChannelReader<M, A>
     }
 
     /// <inheritdoc />
+    /// <exception cref="ObjectDisposedException">The reader has been disposed.</exception>
     public async Task<bool> ConfigureAsync(ChannelConfig config, IBackgroundWorker<M, A> consumer, CancellationToken token = default)
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(consumer);
+        // Once disposed, a new processor would be one that nothing disposes.
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) == 1, this);
 
         if (_processor is not null)
             await _processor.DisposeAsync().ConfigureAwait(false);
 
-        _processor = new BackgroundProcessor<M, A>(consumer);
-        _processor.Start(token);
+        var processor = new BackgroundProcessor<M, A>(consumer);
+        // Held before the disposed flag is read again, so a DisposeAsync that ran while the old
+        // processor stopped either disposes this one or is seen here.
+        Interlocked.Exchange(ref _processor, processor);
+        if (Volatile.Read(ref _disposed) == 1)
+        {
+            await processor.DisposeAsync().ConfigureAwait(false);
+            ObjectDisposedException.ThrowIf(true, this);
+        }
+
+        processor.Start(token);
 
         return true;
     }

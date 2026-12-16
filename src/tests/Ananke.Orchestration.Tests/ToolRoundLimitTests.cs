@@ -187,6 +187,61 @@ public class ToolRoundLimitTests
         history.ShouldContain(m => m.Content == "The card was declined.");
     }
 
+    private static (ToolKit Kit, Func<int> Paid, Func<int> Looked) PayDeclined()
+    {
+        int paid = 0, looked = 0;
+        var kit = new ToolKit("k")
+            .AddTool("pay", "Pay.", () => { paid++; return ToolResult.Fatal("card declined"); })
+            .AddTool("look", "Look.", () => { looked++; return ToolResult.Ok("seen"); });
+        return (kit, () => paid, () => looked);
+    }
+
+    private static ScriptedAgentModel PayThenPayAndLook() => new(
+        ScriptedAgentModel.Call("c1", "pay", "{}"),
+        Calls(("c2", "pay"), ("c3", "look")),
+        ScriptedAgentModel.Say("done"));
+
+    [Test]
+    public async Task StreamingChat_ACallToAToolThatReturnedAPermanentError_IsNotRunAgainInTheTurn()
+    {
+        var (kit, paid, looked) = PayDeclined();
+        var model = PayThenPayAndLook();
+
+        var execution = await StreamingChatWorkflow.Create("chat", model)
+            .WithTools(kit)
+            .Build()
+            .RunAsync(new StreamingChatState { Messages = [AgentMessage.User("pay it")] });
+
+        execution.State.FullText.ShouldBe("done");
+        paid().ShouldBe(1);
+        looked().ShouldBe(1);
+        model.Requests[2].Tools.ShouldNotBeNull();
+        model.Requests[2].Messages.ShouldContain(m =>
+            m.ToolCallId == "c2" && m.Content == "Not executed: this tool returned a permanent error earlier in this turn.");
+    }
+
+    [Test]
+    public async Task AgentJob_ACallToAToolThatReturnedAPermanentError_IsNotRunAgainInTheTurn()
+    {
+        var (kit, paid, looked) = PayDeclined();
+        var model = PayThenPayAndLook();
+
+        var job = AgentJobFactory.Create<Turn>("payer", model)
+            .WithPrompt(s => s.Input)
+            .WithTools(kit)
+            .MapResult((s, r) => s with { Output = r })
+            .Build();
+
+        var result = await job.ExecuteAsync(new Turn("pay it"));
+
+        result.Output.ShouldBe("done");
+        paid().ShouldBe(1);
+        looked().ShouldBe(1);
+        model.Requests[2].Tools.ShouldNotBeNull();
+        model.Requests[2].Messages.ShouldContain(m =>
+            m.ToolCallId == "c2" && m.Content == "Not executed: this tool returned a permanent error earlier in this turn.");
+    }
+
     [Test]
     public async Task StreamingChat_ToolRoundLimit_StillCallingTools_TheApologyIsStreamed()
     {

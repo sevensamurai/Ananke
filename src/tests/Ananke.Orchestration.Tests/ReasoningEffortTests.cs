@@ -21,7 +21,7 @@ using Shouldly;
 namespace Ananke.Orchestration.Tests;
 
 /// <summary>
-/// <see cref="AgentRequest.ReasoningEffort"/>: set from a job, written by each adapter as its provider's own setting
+/// <see cref="AgentRequest.ReasoningEffort"/>: set from a job or a streaming chat, written by each adapter as its provider's own setting
 /// on plain and streamed calls, kept apart by the cache, and refused by the A2A adapter.
 /// </summary>
 [TestFixture]
@@ -81,6 +81,44 @@ public sealed class ReasoningEffortTests
         await job.ExecuteAsync("question").WaitAsync(TimeSpan.FromSeconds(10));
 
         model.Requests.ShouldNotBeEmpty();
+        model.Requests.ShouldAllBe(request => request.ReasoningEffort == null);
+    }
+
+    [Test]
+    public async Task StreamingChat_WithReasoningEffort_EachRequestItMakesCarriesIt()
+    {
+        var model = new ScriptedAgentModel(
+            ScriptedAgentModel.Call("c1", "echo", "{}"),
+            ScriptedAgentModel.Call("c2", "echo", "{}"),
+            ScriptedAgentModel.Say("done"));
+
+        var execution = await StreamingChatWorkflow.Create("chat", model)
+            .WithTools(Echo())
+            .WithReasoningEffort(ReasoningEffort.Medium)
+            .Build()
+            .RunAsync(new StreamingChatState { Messages = [AgentMessage.User("question")] })
+            .WaitAsync(TimeSpan.FromSeconds(10));
+
+        execution.State.FullText.ShouldBe("done");
+        // Two tool rounds and the answer after them.
+        model.Requests.Count.ShouldBe(3);
+        model.Requests.ShouldAllBe(request => request.ReasoningEffort == ReasoningEffort.Medium);
+    }
+
+    [Test]
+    public async Task StreamingChat_WithoutReasoningEffort_ItsRequestsCarryNone()
+    {
+        var model = new ScriptedAgentModel(
+            ScriptedAgentModel.Call("c1", "echo", "{}"),
+            ScriptedAgentModel.Say("done"));
+
+        await StreamingChatWorkflow.Create("chat", model)
+            .WithTools(Echo())
+            .Build()
+            .RunAsync(new StreamingChatState { Messages = [AgentMessage.User("question")] })
+            .WaitAsync(TimeSpan.FromSeconds(10));
+
+        model.Requests.Count.ShouldBe(2);
         model.Requests.ShouldAllBe(request => request.ReasoningEffort == null);
     }
 

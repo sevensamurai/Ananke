@@ -90,6 +90,11 @@ public sealed record AgentRequest
     /// <see cref="Temperature"/> is, rather than dropped or moved to a level it does accept. An adapter with no way to
     /// send it refuses a request that sets it.
     /// </para>
+    /// <para>
+    /// OpenAI's GPT-5.6 line rejects function tools together with <c>reasoning_effort</c> on the chat completions route
+    /// (HTTP 400, "Function tools with reasoning_effort are not supported"), so a request to one of them through the
+    /// chat completions adapter that sets this and carries <see cref="Tools"/> is refused.
+    /// </para>
     /// </remarks>
     public ReasoningEffort? ReasoningEffort { get; init; }
 

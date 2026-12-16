@@ -4,6 +4,7 @@ using Ananke.Orchestration.Agents.Middleware;
 using Ananke.Orchestration.Routing;
 using Ananke.Orchestration.Tests.Fakes;
 using Ananke.Orchestration.Tools;
+using Microsoft.Extensions.Logging;
 using Shouldly;
 
 namespace Ananke.Orchestration.Tests.Routing;
@@ -152,6 +153,25 @@ public class AgentRouterTests
     }
 
     [Test]
+    public async Task RouteAsync_ACallToAToolTheKitDoesNotHave_IsNotDispatchedAgain()
+    {
+        var observer = new RecordingObserver();
+        var kit = new ToolKit("k").AddTool("lookup", "lookup", () => ToolResult.Ok("found"))
+            .WithHallucinationObserver(observer);
+        var model = new ScriptedAgentModel(
+            ScriptedAgentModel.Call("c1", "no_such_tool", "{}"),
+            ScriptedAgentModel.Call("c2", "no_such_tool", "{}"),
+            ScriptedAgentModel.Say("JobA"));
+
+        var result = await BuildToolRouter(model, kit).RouteAsync("state", CancellationToken.None);
+
+        result.ShouldBe("JobA");
+        observer.Events.ShouldHaveSingleItem();
+        model.Requests[1].Tools.ShouldBeNull();
+        model.Requests.SelectMany(r => r.Messages).ShouldNotContain(m => m.ToolCallId == "c2");
+    }
+
+    [Test]
     public async Task RouteAsync_AToolThatIsCancelled_LeavesAsOperationCanceledException()
     {
         var kit = new ToolKit("k").AddTool("lookup", "lookup", ToolResult () => throw new OperationCanceledException());
@@ -237,6 +257,92 @@ public class AgentRouterTests
         sent.ToList().IndexOf(stub).ShouldBeLessThan(sent.ToList().IndexOf(ask));
     }
 
+    // ── Logging ──
+
+    [Test]
+    public async Task RouteAsync_AToolThatThrows_IsLoggedThroughTheRoutersLogger()
+    {
+        var kit = new ToolKit("k").AddTool("lookup", "lookup",
+            (Func<ToolResult>)(() => throw new InvalidOperationException("backend down")));
+        var model = new ScriptedAgentModel(
+            ScriptedAgentModel.Call("c1", "lookup", "{}"),
+            ScriptedAgentModel.Say("JobA"));
+        var logger = new CollectingLogger();
+        var router = new AgentRouter<string>.Builder(model)
+            .WithPrompt(s => s)
+            .WithOptions("JobA", "JobB")
+            .WithTools(kit)
+            .WithLogger(new SingleLoggerFactory(logger))
+            .Build();
+
+        var result = await router.RouteAsync("state", CancellationToken.None);
+
+        result.ShouldBe("JobA");
+        var entry = logger.Entries.ShouldHaveSingleItem();
+        entry.Level.ShouldBe(LogLevel.Warning);
+        entry.Message.ShouldContain("lookup");
+        entry.Exception.ShouldBeOfType<InvalidOperationException>();
+    }
+
+    // ── Turns sent on a retry ─────────────────────────────────────────────────
+
+    [Test]
+    public async Task RouteAsync_InvalidChoices_EachRetrySendsTheModelsReplyBeforeTheRetryMessage()
+    {
+        var model = new SnapshotModel(
+            new AgentResponse { Text = "Summarize" },
+            new AgentResponse(),
+            new AgentResponse { Text = "JobB" });
+        var router = new AgentRouter<string>.Builder(model)
+            .WithPrompt(s => s)
+            .WithOptions("JobA", "JobB")
+            .WithMaxRoutingRetries(2)
+            .Build();
+
+        var result = await router.RouteAsync("state", CancellationToken.None);
+
+        result.ShouldBe("JobB");
+        model.Sent.Count.ShouldBe(3);
+        ShouldEndWithReplyThenRetry(model.Sent[1], "Summarize", "Summarize");
+        ShouldEndWithReplyThenRetry(model.Sent[2], AgentRouter<string>.EmptyReplyPlaceholder, "");
+    }
+
+    [Test]
+    public async Task RouteAsync_InvalidChoiceAfterTheAskWithoutTools_TheRetrySendsTheModelsReplyBeforeTheRetryMessage()
+    {
+        var kit = new ToolKit("k").AddTool("lookup", "lookup", () => ToolResult.Ok("found"));
+        var model = new SnapshotModel(
+            ScriptedAgentModel.Call("c1", "lookup", "{}"),
+            ScriptedAgentModel.Call("c2", "lookup", "{}"),
+            ScriptedAgentModel.Say("Summarize"),
+            ScriptedAgentModel.Say("JobA"));
+        var router = new AgentRouter<string>.Builder(model)
+            .WithPrompt(s => s)
+            .WithOptions("JobA", "JobB")
+            .WithTools(kit)
+            .WithMaxToolRounds(1)
+            .WithMaxRoutingRetries(2)
+            .Build();
+
+        var result = await router.RouteAsync("state", CancellationToken.None);
+
+        result.ShouldBe("JobA");
+        model.Sent.Count.ShouldBe(4);
+        model.Sent[2][^1].Content.ShouldNotBeNull().ShouldContain("tool-call limit");
+        ShouldEndWithReplyThenRetry(model.Sent[3], "Summarize", "Summarize");
+    }
+
+    private static void ShouldEndWithReplyThenRetry(IReadOnlyList<AgentMessage> sent, string reply, string choice)
+    {
+        sent[^2].Role.ShouldBe(AgentRole.Assistant);
+        sent[^2].Content.ShouldBe(reply);
+        sent[^1].Role.ShouldBe(AgentRole.User);
+        sent[^1].Content.ShouldNotBeNull().ShouldContain($"'{choice}' is not a valid option");
+        for (var i = 1; i < sent.Count; i++)
+            (sent[i - 1].Role == AgentRole.User && sent[i].Role == AgentRole.User)
+                .ShouldBeFalse($"messages {i - 1} and {i} are both user messages");
+    }
+
     // ── Helpers ───────────────────────────────────────────────────────────────
 
     private static AgentRouter<string> BuildToolRouter(IAgentModel model, ToolKit kit) =>
@@ -284,6 +390,38 @@ public class AgentRouterTests
             Interlocked.Increment(ref _callCount);
             return Task.FromResult(_responses.Count > 1 ? _responses.Dequeue() : _responses.Peek());
         }
+    }
+
+    // Records a copy of the messages each request sent: the router adds to one list between calls.
+    private sealed class SnapshotModel(params AgentResponse[] responses) : IAgentModel
+    {
+        private int _next;
+        public List<IReadOnlyList<AgentMessage>> Sent { get; } = [];
+
+        public Task<AgentResponse> GenerateAsync(AgentRequest request, CancellationToken ct = default)
+        {
+            Sent.Add([.. request.Messages]);
+            return Task.FromResult(responses[Math.Min(_next++, responses.Length - 1)]);
+        }
+    }
+
+    private sealed class CollectingLogger : ILogger
+    {
+        public List<(LogLevel Level, string Message, Exception? Exception)> Entries { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state,
+            Exception? exception, Func<TState, Exception?, string> formatter) =>
+            Entries.Add((logLevel, formatter(state, exception), exception));
+    }
+
+    private sealed class SingleLoggerFactory(ILogger logger) : ILoggerFactory
+    {
+        public void AddProvider(ILoggerProvider provider) { }
+        public ILogger CreateLogger(string categoryName) => logger;
+        public void Dispose() { }
     }
 
     private sealed class RecordingObserver : IHallucinationObserver

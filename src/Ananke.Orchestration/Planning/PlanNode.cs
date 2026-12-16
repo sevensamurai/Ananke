@@ -38,9 +38,10 @@ public sealed record PlanNode
     /// <see langword="null"/>, the default, names none, and the model's own default applies.
     /// </summary>
     /// <remarks>
-    /// Read by nothing in the plan tier: the word is the provider's, and only a runner told how to write
-    /// it into a request (<see cref="PlanNodeAgentOptions{TAnswer}.EffortFields"/>) sends it. It is not
-    /// part of the contract, so a change of plan that re-rules the node keeps it.
+    /// Read by nothing in the plan tier but its runner: <c>low</c>, <c>medium</c> or <c>high</c> is sent as
+    /// the request's reasoning effort, and any other word only by a runner told how to write it into a
+    /// request (<see cref="PlanNodeAgentOptions{TAnswer}.EffortFields"/>). It is not part of the contract,
+    /// so a change of plan that re-rules the node keeps it.
     /// </remarks>
     public string? Effort { get; init; }
 

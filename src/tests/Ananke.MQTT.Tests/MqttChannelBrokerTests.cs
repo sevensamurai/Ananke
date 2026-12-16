@@ -170,6 +170,32 @@ public class MqttChannelBrokerTests
     }
 
     [Test]
+    public async Task ConfigureAsync_DisposedWhileReplacingTheProcessor_ThrowsAndLeavesNothingRunning()
+    {
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var first = new StubbornWorker(release.Task);
+        var second = new RecordingWorker();
+        var reader = new MqttChannelReader<PingMessage, PingAction> { ReconnectDelay = ShortDelay };
+        await using var writer = new MqttChannelWriter<PingAction> { ReconnectDelay = ShortDelay };
+        (await reader.ConfigureAsync(Config(), first)).ShouldBeTrue();
+        (await writer.ConfigureAsync(Config())).ShouldBeTrue();
+        (await writer.SendAsync(new PingMessage { Text = "held" }, PingAction.Ping)).Success.ShouldBeTrue();
+        await first.Started.Task.WaitAsync(Timeout);
+
+        // Both wait for the first processor's loop, held by its worker.
+        var configuring = reader.ConfigureAsync(Config(), second);
+        var disposing = reader.DisposeAsync().AsTask();
+        release.SetResult();
+
+        await disposing.WaitAsync(Timeout);
+        await Should.ThrowAsync<ObjectDisposedException>(() => configuring.WaitAsync(Timeout));
+        reader.IsProcessing.ShouldBeFalse();
+        reader.IsConnected.ShouldBeFalse();
+        // Only the writer stays connected.
+        await WaitUntilAsync(() => _broker.Connected.Count == 1);
+    }
+
+    [Test]
     public async Task DisposeAsync_DuringAnOutage_StopsReconnecting()
     {
         var writerLog = new ListLogger<MqttChannelWriter<PingAction>>();
@@ -452,6 +478,18 @@ public class MqttChannelBrokerTests
     private sealed class IgnoringWorker<M> : IBackgroundWorker<M, PingAction> where M : class
     {
         public Task HandleAsync(M? item, PingAction action, CancellationToken token) => Task.CompletedTask;
+    }
+
+    /// <summary>Holds the message it is handling until released, whatever the token says.</summary>
+    private sealed class StubbornWorker(Task release) : IBackgroundWorker<PingMessage, PingAction>
+    {
+        public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public async Task HandleAsync(PingMessage? item, PingAction action, CancellationToken token)
+        {
+            Started.TrySetResult();
+            await release.ConfigureAwait(false);
+        }
     }
 
     private sealed class BlockingWorker(Task release) : IBackgroundWorker<PingMessage, PingAction>

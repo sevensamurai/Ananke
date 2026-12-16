@@ -46,8 +46,10 @@ public sealed class MqttChannelReader<M, A>(
     private string? _topic;
     private MqttQualityOfServiceLevel _qualityOfService;
     private bool _keepSession;
-    private bool _disposed;
+    private int _disposed;
     private IAsyncDisposable? _processor;
+    // Completes when the latest ConfigureAsync returns or throws, so a dispose can wait for what it holds.
+    private Task _configuring = Task.CompletedTask;
 
     /// <summary>The wait between reconnect attempts.</summary>
     internal MqttReconnectDelay ReconnectDelay { get; init; } = MqttReconnectDelay.Default;
@@ -64,12 +66,21 @@ public sealed class MqttChannelReader<M, A>(
     /// <summary>How many connects have completed, each with its subscription.</summary>
     internal int ConnectCount => _connection?.ConnectCount ?? 0;
 
+    /// <summary>Whether the reader's processor is running its loop.</summary>
+    internal bool IsProcessing => _processor switch
+    {
+        BackgroundProcessor<M> p => p.IsRunning,
+        BackgroundProcessor<M, A> pa => pa.IsRunning,
+        _ => false,
+    };
+
     private static byte[] GetPayloadBytes(ReadOnlySequence<byte> payload)
     {
         return payload.IsSingleSegment ? payload.FirstSpan.ToArray() : payload.ToArray();
     }
 
     /// <inheritdoc />
+    /// <exception cref="ObjectDisposedException">The reader has been disposed.</exception>
     public async Task<bool> ConfigureAsync(ChannelConfig config, IBackgroundWorker<M> consumer, CancellationToken token = default)
     {
         MqttConnection.Validate(config);
@@ -90,6 +101,7 @@ public sealed class MqttChannelReader<M, A>(
     }
 
     /// <inheritdoc />
+    /// <exception cref="ObjectDisposedException">The reader has been disposed.</exception>
     public async Task<bool> ConfigureAsync(ChannelConfig config, IBackgroundWorker<M> consumer, A action, CancellationToken token = default)
     {
         MqttConnection.Validate(config);
@@ -110,6 +122,7 @@ public sealed class MqttChannelReader<M, A>(
     }
 
     /// <inheritdoc />
+    /// <exception cref="ObjectDisposedException">The reader has been disposed.</exception>
     public async Task<bool> ConfigureAsync(ChannelConfig config, IBackgroundWorker<M, A> consumer, CancellationToken token = default)
     {
         MqttConnection.Validate(config);
@@ -137,7 +150,29 @@ public sealed class MqttChannelReader<M, A>(
         bool setCommandOnMessage,
         CancellationToken token)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        var configuring = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        // Held before the disposed flag is read, so a DisposeAsync either is seen here or waits for this call.
+        _ = Interlocked.Exchange(ref _configuring, configuring.Task);
+        try
+        {
+            return await SetupClientCoreAsync(config, topic, processor, onMessage, setCommandOnMessage, token)
+                .ConfigureAwait(false);
+        }
+        finally
+        {
+            configuring.TrySetResult();
+        }
+    }
+
+    private async Task<bool> SetupClientCoreAsync(
+        ChannelConfig config,
+        string topic,
+        IAsyncDisposable processor,
+        Func<M, A, CancellationToken, ValueTask> onMessage,
+        bool setCommandOnMessage,
+        CancellationToken token)
+    {
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) == 1, this);
 
         // A second ConfigureAsync replaces the client, and its reconnect loop, with a new one.
         await StopConnectionAsync(CancellationToken.None).ConfigureAwait(false);
@@ -158,7 +193,15 @@ public sealed class MqttChannelReader<M, A>(
         if (_processor is not null)
             await _processor.DisposeAsync().ConfigureAwait(false);
 
-        _processor = processor;
+        // Held before the disposed flag is read again, so a DisposeAsync that ran while the old connection
+        // or processor stopped either disposes the new ones or is seen here.
+        Interlocked.Exchange(ref _processor, processor);
+        if (Volatile.Read(ref _disposed) == 1)
+        {
+            await processor.DisposeAsync().ConfigureAwait(false);
+            await StopConnectionAsync(CancellationToken.None).ConfigureAwait(false);
+            ObjectDisposedException.ThrowIf(true, this);
+        }
 
         if (processor is BackgroundProcessor<M> p)
             p.Start(token);
@@ -253,9 +296,9 @@ public sealed class MqttChannelReader<M, A>(
     // Unsubscribes (unless asked not to), then stops the reconnect loop and disconnects.
     private async Task StopConnectionAsync(CancellationToken ct, bool unsubscribe = true)
     {
-        var connection = _connection;
+        // Taken once, so a dispose and a ConfigureAsync that both stop it never dispose it twice.
+        var connection = Interlocked.Exchange(ref _connection, null);
         if (connection is null) return;
-        _connection = null;
 
         try
         {
@@ -275,14 +318,16 @@ public sealed class MqttChannelReader<M, A>(
     /// <inheritdoc />
     public async ValueTask DisposeAsync()
     {
-        if (_disposed) return;
-        _disposed = true;
+        if (Interlocked.Exchange(ref _disposed, 1) == 1) return;
 
         if (_processor is not null)
             await _processor.DisposeAsync().ConfigureAwait(false);
 
         // A kept session stays subscribed, so the broker holds messages for it until the next connect.
         await StopConnectionAsync(CancellationToken.None, unsubscribe: !_keepSession).ConfigureAwait(false);
+
+        // A ConfigureAsync still running stops what it started once it sees the disposed flag: wait for it.
+        await Volatile.Read(ref _configuring).ConfigureAwait(false);
 
         GC.SuppressFinalize(this);
     }

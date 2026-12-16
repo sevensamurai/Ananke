@@ -65,20 +65,26 @@ public sealed record UsageSnapshot
     /// </remarks>
     public UsageSnapshot Since(UsageSnapshot baseline) => new()
     {
-        Usage = new TokenUsage
-        {
-            InputTokens = Usage.InputTokens - baseline.Usage.InputTokens,
-            OutputTokens = Usage.OutputTokens - baseline.Usage.OutputTokens
-        },
-        UncostedUsage = new TokenUsage
-        {
-            InputTokens = UncostedUsage.InputTokens - baseline.UncostedUsage.InputTokens,
-            OutputTokens = UncostedUsage.OutputTokens - baseline.UncostedUsage.OutputTokens
-        },
+        Usage = Minus(Usage, baseline.Usage),
+        UncostedUsage = Minus(UncostedUsage, baseline.UncostedUsage),
         AccumulatedCost = AccumulatedCost - baseline.AccumulatedCost,
         // Whether *this* span saw model-based cost, not whether the recorder ever did.
         HasModelBasedCost = AccumulatedCost > baseline.AccumulatedCost
     };
+
+    private static TokenUsage Minus(TokenUsage total, TokenUsage baseline) => new()
+    {
+        InputTokens = total.InputTokens - baseline.InputTokens,
+        OutputTokens = total.OutputTokens - baseline.OutputTokens,
+        ReasoningTokens = Minus(total.ReasoningTokens, baseline.ReasoningTokens),
+        CachedInputTokens = Minus(total.CachedInputTokens, baseline.CachedInputTokens),
+        CacheWriteTokens = Minus(total.CacheWriteTokens, baseline.CacheWriteTokens)
+    };
+
+    // A count the total no longer carries (saturated, or gone with a reset or a period rollover) stays unknown rather
+    // than going negative: the span's tokens are then priced at the input rate, as for a provider that never reported it.
+    private static int? Minus(int? total, int? baseline) =>
+        total is { } t ? t - (baseline ?? 0) : null;
 }
 
 /// <summary>

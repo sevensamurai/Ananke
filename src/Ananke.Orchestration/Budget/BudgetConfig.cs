@@ -1,4 +1,5 @@
 using Ananke.Abstractions.Agents;
+using Ananke.Orchestration.Agents.Routing;
 using Ananke.Orchestration.Workflows;
 
 namespace Ananke.Orchestration.Budget;
@@ -79,7 +80,22 @@ public sealed record BudgetConfig
     public decimal CostPer1KOutputTokens { get; init; }
 
     /// <summary>
-    /// <c>true</c> when fallback cost rates are configured on this instance.
+    /// Fallback cost per 1,000 input tokens read from the provider's cache
+    /// (<see cref="TokenUsage.CachedInputTokens"/>), or <see langword="null"/> to price them at
+    /// <see cref="CostPer1KInputTokens"/>.
+    /// </summary>
+    public decimal? CostPer1KCachedInputTokens { get; init; }
+
+    /// <summary>
+    /// Fallback cost per 1,000 input tokens written to the provider's cache
+    /// (<see cref="TokenUsage.CacheWriteTokens"/>), or <see langword="null"/> to price them at
+    /// <see cref="CostPer1KInputTokens"/>.
+    /// </summary>
+    public decimal? CostPer1KCacheWriteTokens { get; init; }
+
+    /// <summary>
+    /// <c>true</c> when fallback cost rates are configured on this instance. The cache rates alone do not count:
+    /// with no input or output rate, every token not read from or written to the cache would cost nothing.
     /// </summary>
     internal bool HasFallbackRates => CostPer1KInputTokens != 0 || CostPer1KOutputTokens != 0;
 
@@ -108,7 +124,14 @@ public sealed record BudgetConfig
     /// Calculates the estimated cost for the given <paramref name="usage"/> using
     /// the flat fallback rates on this config.
     /// </summary>
+    /// <remarks>
+    /// The cached and cache-write tokens are part of <see cref="TokenUsage.InputTokens"/>: each is priced at its own
+    /// rate where one is set, and at the input rate where none is.
+    /// </remarks>
     public decimal EstimateCost(TokenUsage usage) =>
-        (usage.InputTokens / 1000m * CostPer1KInputTokens) +
-        (usage.OutputTokens / 1000m * CostPer1KOutputTokens);
+        new ModelCostRates(CostPer1KInputTokens, CostPer1KOutputTokens)
+        {
+            CostPer1KCachedInputTokens = CostPer1KCachedInputTokens,
+            CostPer1KCacheWriteTokens = CostPer1KCacheWriteTokens
+        }.EstimateCost(usage);
 }

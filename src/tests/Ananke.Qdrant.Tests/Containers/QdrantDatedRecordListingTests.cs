@@ -51,6 +51,11 @@ public class QdrantDatedRecordListingTests
             QdrantServer.Require(), new InMemoryEmbedder(), QdrantServer.NewCollection("not-dates"), vectorSize: 64));
 
     [Test]
+    public Task ListAsync_DateForms_AreReadAlike() =>
+        DatedRecordListingCases.ListAsync_DateForms_AreReadAlike(new QdrantKnowledgeStore(
+            QdrantServer.Require(), new InMemoryEmbedder(), QdrantServer.NewCollection("date-forms"), vectorSize: 64));
+
+    [Test]
     public Task ListAsync_ValuesQdrantReadsAsDates_AreNoDate() =>
         DatedRecordListingCases.ListAsync_ValuesQdrantReadsAsDates_AreNoDate(new QdrantKnowledgeStore(
             QdrantServer.Require(), new InMemoryEmbedder(), QdrantServer.NewCollection("qdrant-dates"), vectorSize: 64));

@@ -42,14 +42,28 @@ public sealed class AnthropicAgentModel : IStreamingAgentModel
     /// <param name="apiKey">API key for the target endpoint.</param>
     /// <param name="model">Model name (e.g. <c>"claude-sonnet-4-5"</c>).</param>
     /// <param name="endpoint">Custom API base URL, or <see langword="null"/> for the default Anthropic endpoint.</param>
-    public static AnthropicAgentModel Create(string apiKey, string model, Uri? endpoint = null)
+    public static AnthropicAgentModel Create(string apiKey, string model, Uri? endpoint = null) =>
+        Create(apiKey, model, endpoint, promptCaching: false);
+
+    /// <summary>
+    /// Creates an <see cref="AnthropicAgentModel"/> as <see cref="Create(string, string, Uri?)"/> does, with prompt
+    /// caching on or off. Registered with <c>ModelResolver</c> through a lambda:
+    /// <c>(key, model, endpoint) =&gt; AnthropicAgentModel.Create(key, model, endpoint, promptCaching: true)</c>.
+    /// </summary>
+    /// <param name="apiKey">API key for the target endpoint.</param>
+    /// <param name="model">Model name (e.g. <c>"claude-sonnet-4-5"</c>).</param>
+    /// <param name="endpoint">Custom API base URL, or <see langword="null"/> for the default Anthropic endpoint.</param>
+    /// <param name="promptCaching">
+    /// Asks for automatic prompt caching on every request, as the constructor's <c>promptCaching</c> does.
+    /// </param>
+    public static AnthropicAgentModel Create(string apiKey, string model, Uri? endpoint, bool promptCaching)
     {
         var options = endpoint is not null
             ? new ClientOptions { ApiKey = apiKey, BaseUrl = endpoint.ToString() }
             : new ClientOptions { ApiKey = apiKey };
 
         var client = new AnthropicClient(options);
-        return new AnthropicAgentModel(client, model);
+        return new AnthropicAgentModel(client, model, promptCaching: promptCaching);
     }
 
     public async Task<AgentResponse> GenerateAsync(AgentRequest request, CancellationToken ct = default)

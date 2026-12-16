@@ -57,4 +57,15 @@ public enum ModelCapability
 
     /// <summary>Video input understanding.</summary>
     VideoInput = 1 << 11,
+
+    // ── Request settings: what the provider's API accepts, not a skill ──
+
+    /// <summary>
+    /// Accepts a reasoning effort setting (<see cref="Ananke.Abstractions.Agents.AgentRequest.ReasoningEffort"/>):
+    /// Anthropic's <c>output_config.effort</c>, OpenAI's <c>reasoning_effort</c>, Gemini's thinking level.
+    /// Not the same as <see cref="Reasoning"/>: a model can reason and still refuse the setting.
+    /// <see cref="TaskRequirements.InferFrom"/> requires it of a request that sets an effort, so a
+    /// custom profile must set it to be routed one.
+    /// </summary>
+    ReasoningEffort = 1 << 12,
 }

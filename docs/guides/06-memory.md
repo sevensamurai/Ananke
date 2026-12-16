@@ -221,11 +221,11 @@ layout of its own.
 - **The date field's first date** is written as `effective_at`: `2026-11-02`, `05-Jul-2001`, `July 5, 2001`, or
   `June 2022` (its first day). `ParseDate` replaces the parser. A `CatalogAwareKnowledgeStore` keeps it as the entry's
   `EffectiveAt`, and time decay ages the document from it. An `effective_at` your own code writes is read the same way
-  by every store and reader (listings, the catalog, `LinkedDocumentReader`, `search_knowledge`): a date only when it is
-  `yyyy-MM-dd`, optionally followed by an ISO 8601 time and offset (`KnowledgeDateOrder.ReadDate`). `03/04/2026` or
-  `today` gives a catalog entry no `EffectiveAt`, comes after the dated chunks in a listing by date, and
-  `search_knowledge` prints it as written. One exception: `QdrantKnowledgeStore` lists by Qdrant's datetime index, which
-  reads a time without seconds followed by an offset (`2026-03-04T10:00Z`) as no date.
+  by every store and reader (listings, the catalog, `LinkedDocumentReader`, `search_knowledge`): a date only in the
+  forms Qdrant's datetime index reads, `yyyy-M-d` optionally followed by `T` or a space and a time, an offset, `Z` or
+  `UTC` (`2026-03-04`, `2026-03-04 10:00:00`, `2026-03-04T10:00:00+02:00`; `KnowledgeDateOrder` lists them all and
+  `KnowledgeDateOrder.ReadDate` reads them). `03/04/2026` or `today` gives a catalog entry no `EffectiveAt`, comes
+  after the dated chunks in a listing by date, and `search_knowledge` prints it as written.
 - **`DropSections`** leaves sections out by heading (an *Authors' Addresses*, an attendee list, a template's
   checklist), and **`CleanText`** cleans each section's text (page footers) before chunking and records. The header is
   read before either.
@@ -427,7 +427,7 @@ are.
 miss some. A store that implements `IListableKnowledgeStore` — the in-memory, Postgres and Qdrant stores do, and the
 scoped, catalog-aware and linked stores pass it through — lists every chunk whose metadata matches a filter. Given a
 `KnowledgeDateOrder`, it lists newest first by a date in metadata, with an optional lower bound, ordered and cut at the
-limit in the store's own query; chunks without the date, or whose value isn't an ISO 8601 date and time, come last. `UpdateMetadataAsync` gives a listed chunk new
+limit in the store's own query; chunks without the date, or whose value isn't a date as `KnowledgeDateOrder` says, come last. `UpdateMetadataAsync` gives a listed chunk new
 metadata without embedding it again, only while it is still stored as it was listed. Name the record properties to keep as metadata with
 `DatedRecordOptions.Fields`, then list by them:
 

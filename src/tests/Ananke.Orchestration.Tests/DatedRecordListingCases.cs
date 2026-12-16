@@ -1,6 +1,7 @@
 using System.Globalization;
 using Ananke.Orchestration.Knowledge;
 using Ananke.Orchestration.Knowledge.Documents;
+using Ananke.Orchestration.Knowledge.Tests;
 using Ananke.Orchestration.Knowledge.Records;
 using Ananke.Orchestration.Tools;
 using Shouldly;
@@ -186,14 +187,42 @@ public static class DatedRecordListingCases
     }
 
     /// <summary>
-    /// Values Qdrant's datetime index reads as dates and <see cref="KnowledgeDateOrder.ReadDate"/> doesn't
-    /// (<c>2026-03-04 10:00:00</c>, <c>2026-3-4</c>) are listed after every dated chunk, left out of a limit the dated
-    /// chunks fill and by a lower bound, and read as no date by <see cref="DatedRecordReader{TRecord}"/>.
+    /// Every form in <see cref="DateForms"/> is read alike: the dates newest first by the instant the table gives, the
+    /// values that are no date after them, and a lower bound that keeps only the dates from it on.
     /// <paramref name="store"/> is empty.
+    /// </summary>
+    public static async Task ListAsync_DateForms_AreReadAlike(IListableKnowledgeStore store)
+    {
+        (string Value, string At)[] dates = [.. DateForms.Read, .. DateForms.ReadBefore];
+        string[] notDates = [.. DateForms.NotRead, .. DateForms.LeftOut];
+        await store.UpsertAsync(
+        [
+            .. dates.Select((f, i) => Record($"date-{i:D2}", f.Value, f.Value)),
+            .. notDates.Select((value, i) => Record($"not-a-date-{i:D2}", value, value)),
+        ]);
+        var order = new KnowledgeDateOrder(DocumentHeaderOptions.EffectiveAtKey);
+        var newestFirst = dates.Select((f, i) => (Source: $"date-{i:D2}.md", At: DateTimeOffset.Parse(f.At, CultureInfo.InvariantCulture)))
+            .OrderByDescending(d => d.At).ToList();
+
+        var listed = await store.ListAsync(new KnowledgeFilter(), order: order);
+        listed.Take(dates.Length).Select(c => c.Metadata["source"]).ShouldBe(newestFirst.Select(d => d.Source));
+        listed.Skip(dates.Length).Select(c => c.Metadata["source"]).ShouldBe(
+            [.. notDates.Select((_, i) => $"not-a-date-{i:D2}.md")], ignoreOrder: true);
+
+        var since = newestFirst[10].At;
+        var listedSince = await store.ListAsync(new KnowledgeFilter(), order: order with { Since = since });
+        listedSince.Select(c => c.Metadata["source"]).ShouldBe(newestFirst.Take(11).Select(d => d.Source));
+    }
+
+    /// <summary>
+    /// Values Qdrant's datetime index reads as dates and <see cref="KnowledgeDateOrder.ReadDate"/> doesn't
+    /// (<c> 2026-03-04</c>, <c>2026-03-04  10:00:00</c>, <c>+2026-03-04</c>) are listed after every dated chunk, left out
+    /// of a limit the dated chunks fill and by a lower bound, and read as no date by
+    /// <see cref="DatedRecordReader{TRecord}"/>. <paramref name="store"/> is empty.
     /// </summary>
     public static async Task ListAsync_ValuesQdrantReadsAsDates_AreNoDate(IListableKnowledgeStore store)
     {
-        string[] notDates = ["2026-03-04 10:00:00", "2026-3-4"];
+        string[] notDates = [" 2026-03-04", "2026-03-04  10:00:00", "+2026-03-04"];
         await store.UpsertAsync(
         [
             Record("newest", "Newest", "2026-03-05T00:00:00Z"),
@@ -205,14 +234,15 @@ public static class DatedRecordListingCases
 
         var listed = await store.ListAsync(new KnowledgeFilter(), order: order);
         listed.Take(3).Select(c => c.Metadata["source"]).ShouldBe(["newest.md", "day.md", "oldest.md"]);
-        listed.Skip(3).Select(c => c.Metadata["source"]).ShouldBe(["not-a-date-0.md", "not-a-date-1.md"], ignoreOrder: true);
+        listed.Skip(3).Select(c => c.Metadata["source"]).ShouldBe(["not-a-date-0.md", "not-a-date-1.md", "not-a-date-2.md"], ignoreOrder: true);
         var limited = await store.ListAsync(new KnowledgeFilter(), limit: 2, order: order);
         limited.Select(c => c.Metadata["source"]).ShouldBe(["newest.md", "day.md"]);
         var since = await store.ListAsync(new KnowledgeFilter(), order: order with { Since = DateTimeOffset.MinValue });
         since.Select(c => c.Metadata["source"]).ShouldBe(["newest.md", "day.md", "oldest.md"]);
 
         var records = await new DatedRecordReader<Note>(store).ListAsync();
-        records.Where(r => r.EffectiveAt is null).Select(r => r.Source).ShouldBe(["not-a-date-0.md", "not-a-date-1.md"], ignoreOrder: true);
+        records.Where(r => r.EffectiveAt is null).Select(r => r.Source).ShouldBe(
+            ["not-a-date-0.md", "not-a-date-1.md", "not-a-date-2.md"], ignoreOrder: true);
     }
 
     /// <summary>
@@ -222,11 +252,11 @@ public static class DatedRecordListingCases
     /// </summary>
     public static async Task ListAsync_ValuesQdrantReadsAsDatesAmongDatedOnes_KeepsTheLimit(IListableKnowledgeStore store)
     {
-        // Every third chunk has a space for the T: 400 dated, 200 not.
+        // Every third chunk has two spaces for the T: 400 dated, 200 not.
         static bool IsDated(int i) => i % 3 != 0;
         await store.UpsertAsync([.. Enumerable.Range(0, 600).Select(i => Record(
             $"mixed-{i:D3}", TextOf(i),
-            DateOf(i).ToString(IsDated(i) ? "yyyy-MM-ddTHH:mm:ssZ" : "yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture)))]);
+            DateOf(i).ToString(IsDated(i) ? "yyyy-MM-ddTHH:mm:ssZ" : "yyyy-MM-dd  HH:mm:ss", CultureInfo.InvariantCulture)))]);
         var order = new KnowledgeDateOrder(DocumentHeaderOptions.EffectiveAtKey);
         var newestFirst = Enumerable.Range(0, 600).Reverse().Where(IsDated).Select(i => $"mixed-{i:D3}.md").ToList();
 

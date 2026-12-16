@@ -1,7 +1,10 @@
 using Ananke.Orchestration.Workflows;
 using Ananke.Abstractions.Agents;
 using Ananke.Orchestration.Agents;
+using Ananke.Orchestration.Agents.Context;
 using Ananke.Orchestration.Tools;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 using Ananke.Orchestration.Usage;
 
@@ -32,9 +35,14 @@ public sealed class AgentRouter<TState> : IRouter<TState>
     private readonly ToolKit? _toolKit;
     private readonly int _maxToolRounds;
     private readonly int _maxRoutingRetries;
+    private readonly ToolOutputPolicy? _toolOutputPolicy;
+    private readonly ILogger _logger;
 
     // A router has no agent name of its own; this is the agent id an unknown tool call is reported under.
     private const string RouterAgentId = "agent-router";
+
+    // What a retry sends as the model's reply when that reply had no text.
+    internal const string EmptyReplyPlaceholder = "(no answer)";
 
     internal AgentRouter(
         IAgentModel model,
@@ -43,7 +51,9 @@ public sealed class AgentRouter<TState> : IRouter<TState>
         string? systemPrompt,
         ToolKit? toolKit,
         int maxToolRounds,
-        int maxRoutingRetries)
+        int maxRoutingRetries,
+        ToolOutputPolicy? toolOutputPolicy,
+        ILogger logger)
     {
         _model = model;
         _promptBuilder = promptBuilder;
@@ -55,6 +65,8 @@ public sealed class AgentRouter<TState> : IRouter<TState>
         _toolKit = toolKit;
         _maxToolRounds = maxToolRounds;
         _maxRoutingRetries = maxRoutingRetries;
+        _toolOutputPolicy = toolOutputPolicy;
+        _logger = logger;
     }
 
     public async Task<string> RouteAsync(TState state, CancellationToken ct)
@@ -100,10 +112,22 @@ public sealed class AgentRouter<TState> : IRouter<TState>
                 {
                     var (toolResult, _, _) = await ToolDispatch.DispatchAsync(
                         call, _toolKit.Tools, _toolKit.HallucinationObserver, _toolKit.Name, RouterAgentId,
-                        episodeId: string.Empty, TimeProvider.System, ct);
+                        episodeId: string.Empty, TimeProvider.System, ct, _logger);
                     if (toolResult.IsError && !toolResult.IsRetryable)
                         hasNonRetryable = true;
-                    messages.Add(AgentMessage.ToolResult(call.Id, toolResult.Value));
+
+                    var carried = toolResult.Value;
+                    if (_toolOutputPolicy is not null)
+                    {
+                        var (capped, record) = await ToolOutputHygiene.CapAsync(
+                            _toolOutputPolicy, call.FunctionName, toolResult.Value, ct);
+                        carried = capped;
+
+                        if (record is not null)
+                            await ContextObserving.ReportAsync(record, ct);
+                    }
+
+                    messages.Add(AgentMessage.ToolResult(call.Id, carried));
                 }
 
                 if (hasNonRetryable)
@@ -131,9 +155,14 @@ public sealed class AgentRouter<TState> : IRouter<TState>
             return matched;
 
         // Retry: ask the model again up to _maxRoutingRetries additional times. The retries offer
-        // no tools: a tool call here is not run, and would only spend the retry.
+        // no tools: a tool call here is not run, and would only spend the retry. The model's reply
+        // goes into the history before the retry message, so user and assistant turns alternate.
+        // An empty reply (no text, or only tool calls) is sent as a placeholder: Anthropic and
+        // Gemini reject an assistant message with empty text.
         for (var retry = 0; retry < _maxRoutingRetries; retry++)
         {
+            messages.Add(AgentMessage.Assistant(
+                string.IsNullOrWhiteSpace(response.Text) ? EmptyReplyPlaceholder : response.Text));
             messages.Add(AgentMessage.User(
                 $"'{choice}' is not a valid option. You must respond with exactly one of: {optionsList}. No explanation."));
             request = request with { Messages = messages, Tools = null };
@@ -173,6 +202,8 @@ public sealed class AgentRouter<TState> : IRouter<TState>
         private ToolKit? _toolKit;
         private int _maxToolRounds = 3;
         private int _maxRoutingRetries = 2;
+        private ToolOutputPolicy? _toolOutputPolicy;
+        private ILoggerFactory? _loggerFactory;
 
         public Builder(IAgentModel model)
         {
@@ -230,6 +261,29 @@ public sealed class AgentRouter<TState> : IRouter<TState>
             return this;
         }
 
+        /// <summary>
+        /// Bounds tool results so one oversized return cannot fill the routing request.
+        /// </summary>
+        /// <remarks>
+        /// Opt-in, as on an agent job: without a policy each result is carried whole. Each result
+        /// is capped as it arrives, before it joins the messages sent to the model.
+        /// </remarks>
+        public Builder WithToolOutputPolicy(ToolOutputPolicy policy)
+        {
+            ArgumentNullException.ThrowIfNull(policy);
+            policy.Validate();
+            _toolOutputPolicy = policy;
+            return this;
+        }
+
+        /// <summary>Logs the router's tool failures. Without it they are not logged.</summary>
+        public Builder WithLogger(ILoggerFactory loggerFactory)
+        {
+            ArgumentNullException.ThrowIfNull(loggerFactory);
+            _loggerFactory = loggerFactory;
+            return this;
+        }
+
         public AgentRouter<TState> Build()
         {
             ArgumentNullException.ThrowIfNull(_promptBuilder, "Prompt builder is required. Call WithPrompt().");
@@ -247,7 +301,8 @@ public sealed class AgentRouter<TState> : IRouter<TState>
 
             return new AgentRouter<TState>(
                 _model, _promptBuilder, _options, _systemPrompt,
-                _toolKit, _maxToolRounds, _maxRoutingRetries);
+                _toolKit, _maxToolRounds, _maxRoutingRetries, _toolOutputPolicy,
+                _loggerFactory?.CreateLogger("Ananke.Orchestration.AgentRouter") ?? NullLogger.Instance);
         }
     }
 }

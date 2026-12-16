@@ -28,7 +28,8 @@ public interface IStateMachine<S, T>
     /// can otherwise be blocked indefinitely behind an in-flight transition with no way out. The
     /// builder's guards get it too; its actions get <see cref="CancellationToken.None"/>, as they
     /// run once the old state's work is cancelled. An interrupt handler gets it: one that throws
-    /// on it fails the transition after the old state's work is cancelled, and the state stays old.
+    /// on it fails the transition, the state stays old and the old state's work, if it was still
+    /// running, starts again.
     /// </param>
     Task<TransitionResult<S>> FireAsync(T transition, object? payload = null, CancellationToken ct = default);
 
@@ -84,6 +85,15 @@ public static class StateMachine
 /// <see cref="OnEnter"/> work runs in the background and is cancelled
 /// when the machine leaves the state.
 /// </para>
+/// <para>
+/// <b>A hook that throws:</b> the exception reaches the <see cref="FireAsync"/> caller, and the
+/// state the machine is in keeps its <see cref="OnEnter"/> work running. An exit hook (the
+/// builder's or <see cref="OnExit"/>) or an <see cref="OnInterrupt(Func{object?, CancellationToken, Task})"/>
+/// handler that throws leaves the machine in the old state, whose work, if it was still running
+/// and cancelled on the way out, starts again on a new token (the cancelled run is not awaited, as
+/// on any transition). A <c>WithAction</c> or builder <c>OnEnter</c> that throws leaves the machine
+/// in the new state, whose work starts as if nothing had thrown.
+/// </para>
 /// </summary>
 public sealed class StateMachine<S, T> : IStateMachine<S, T>, IDisposable
     where S : Enum
@@ -95,6 +105,11 @@ public sealed class StateMachine<S, T> : IStateMachine<S, T>, IDisposable
     private readonly Dictionary<S, Func<CancellationToken, Task>> _stateWork = [];
     private readonly Dictionary<S, Func<Task>> _stateExitWork = [];
     private readonly SemaphoreSlim _gate = new(1, 1);
+
+    // Held by StartStateWork, CancelCurrentWork, ReleaseGate and Dispose, so no state work starts
+    // and the gate is not released once Dispose has cancelled the work and disposed the gate.
+    private readonly Lock _workLock = new();
+    private bool _disposed;
 
     // The builder's guards and actions take a context; this machine has none, so it passes one
     // with an empty id.
@@ -142,7 +157,9 @@ public sealed class StateMachine<S, T> : IStateMachine<S, T>, IDisposable
     /// Registers cancellable work to run when the machine enters the given state.
     /// The <see cref="CancellationToken"/> is cancelled when the machine leaves the state
     /// (normal transition or interrupt). Work runs in the background — <see cref="FireAsync"/>
-    /// does not await it. Observe via <see cref="CurrentWork"/>.
+    /// does not await it. Observe via <see cref="CurrentWork"/>. A transition out of the state
+    /// whose exit hook throws starts the work again if it was still running, as the machine stays
+    /// in the state.
     /// </summary>
     public StateMachine<S, T> OnEnter(S state, Func<CancellationToken, Task> work)
     {
@@ -260,7 +277,7 @@ public sealed class StateMachine<S, T> : IStateMachine<S, T>, IDisposable
         }
         finally
         {
-            _gate.Release();
+            ReleaseGate();
         }
     }
 
@@ -277,7 +294,7 @@ public sealed class StateMachine<S, T> : IStateMachine<S, T>, IDisposable
         }
         finally
         {
-            _gate.Release();
+            ReleaseGate();
         }
     }
 
@@ -331,6 +348,10 @@ public sealed class StateMachine<S, T> : IStateMachine<S, T>, IDisposable
         // observe its exception (prevents UnobservedTaskException).
         var oldWork = _currentWork;
 
+        // Only work that was still running is started again when the exit fails: the initial
+        // state's work never started, and work that finished on its own is not run a second time.
+        var oldWorkRunning = _currentStateCts is not null && oldWork is { IsCompleted: false };
+
         // Plant a bridge task so observers never see a null gap
         // between cancelling old work and starting new work.
         var bridge = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -338,7 +359,8 @@ public sealed class StateMachine<S, T> : IStateMachine<S, T>, IDisposable
         _currentWork = bridge.Task;
 
         // An action that throws still resolves the bridge, so CurrentWork never stays on a task that
-        // never completes; the exception reaches the FireAsync caller.
+        // never completes, and the state the machine is in keeps its work; the exception reaches the
+        // FireAsync caller.
         var transitioned = false;
         try
         {
@@ -388,6 +410,17 @@ public sealed class StateMachine<S, T> : IStateMachine<S, T>, IDisposable
                 _interruptStack.RemoveAt(_interruptStack.Count - 1);
             else if (config.IsResume)
                 _interruptStack.Add(resolvedFinalState);
+
+            // The machine is still in the old state, so the work cancelled on the way out starts again.
+            if (oldWorkRunning)
+                StartStateWork(previousState);
+            throw;
+        }
+        catch
+        {
+            // A WithAction or builder OnEnter threw after the state changed: the new state's work
+            // still starts.
+            StartStateWork(CurrentState);
             throw;
         }
         finally
@@ -419,23 +452,39 @@ public sealed class StateMachine<S, T> : IStateMachine<S, T>, IDisposable
 
     private void CancelCurrentWork(Task? oldWork = null)
     {
-        if (_currentStateCts is null)
-            return;
-
-        _currentStateCts.Cancel();
-
-        // Observe the old task to prevent unobserved task exceptions.
-        oldWork ??= _currentWork;
-        if (oldWork is not null && oldWork != _transitionBridge?.Task)
+        // Under the work lock, so a transition and Dispose never cancel the same token source
+        // at once.
+        lock (_workLock)
         {
-            _ = oldWork.ContinueWith(
-                static t => { _ = t.Exception; },
-                TaskContinuationOptions.OnlyOnFaulted);
-        }
+            if (_currentStateCts is null)
+                return;
 
-        _currentStateCts.Dispose();
-        _currentStateCts = null;
-        // Do NOT null _currentWork — the bridge task is already in place.
+            _currentStateCts.Cancel();
+
+            // Observe the old task to prevent unobserved task exceptions.
+            oldWork ??= _currentWork;
+            if (oldWork is not null && oldWork != _transitionBridge?.Task)
+            {
+                _ = oldWork.ContinueWith(
+                    static t => { _ = t.Exception; },
+                    TaskContinuationOptions.OnlyOnFaulted);
+            }
+
+            _currentStateCts.Dispose();
+            _currentStateCts = null;
+            // Do NOT null _currentWork — the bridge task is already in place.
+        }
+    }
+
+    // A FireAsync or SignalInsightAsync still running when the machine is disposed does not
+    // release the disposed gate, so its own result or exception reaches its caller.
+    private void ReleaseGate()
+    {
+        lock (_workLock)
+        {
+            if (!_disposed)
+                _gate.Release();
+        }
     }
 
     private void StartStateWork(S state)
@@ -443,22 +492,30 @@ public sealed class StateMachine<S, T> : IStateMachine<S, T>, IDisposable
         if (!_stateWork.TryGetValue(state, out var work))
             return;
 
-        // Deliberately NOT derived from any caller's token. This CTS scopes
-        // the state's background work to the *state's* lifetime — it is cancelled on state exit,
-        // which is how leaving a state stops whatever that state was doing. A caller's token
-        // answers a different question ("abandon my call"), and linking the two would let a
-        // completed FireAsync tear down work belonging to the state it just entered.
-        var cts = new CancellationTokenSource();
-        _currentStateCts = cts;
-        // Invoke work synchronously up to its first await (which runs any setup code
-        // the caller put before the first yield), then write to the hook channel so
-        // WhenEnteredAsync only resolves after that initial synchronous section has run.
-        _currentWork = Task.Run(async () =>
+        // A transition still in flight when the machine is disposed starts no work: nothing
+        // would cancel it.
+        lock (_workLock)
         {
-            var workTask = work(cts.Token);
-            _enteredChannel.Writer.TryWrite(state);
-            await workTask.ConfigureAwait(false);
-        });
+            if (_disposed)
+                return;
+
+            // Deliberately NOT derived from any caller's token. This CTS scopes
+            // the state's background work to the *state's* lifetime — it is cancelled on state exit,
+            // which is how leaving a state stops whatever that state was doing. A caller's token
+            // answers a different question ("abandon my call"), and linking the two would let a
+            // completed FireAsync tear down work belonging to the state it just entered.
+            var cts = new CancellationTokenSource();
+            _currentStateCts = cts;
+            // Invoke work synchronously up to its first await (which runs any setup code
+            // the caller put before the first yield), then write to the hook channel so
+            // WhenEnteredAsync only resolves after that initial synchronous section has run.
+            _currentWork = Task.Run(async () =>
+            {
+                var workTask = work(cts.Token);
+                _enteredChannel.Writer.TryWrite(state);
+                await workTask.ConfigureAwait(false);
+            });
+        }
     }
 
     // ── Internal test hook ────────────────────────────────────────────────
@@ -483,9 +540,13 @@ public sealed class StateMachine<S, T> : IStateMachine<S, T>, IDisposable
         _enteredChannel.Writer.TryComplete();
         _transitionBridge?.TrySetCanceled();
         _transitionBridge = null;
-        CancelCurrentWork();
-        _currentWork = null;
-        _gate.Dispose();
+        lock (_workLock)
+        {
+            _disposed = true;
+            CancelCurrentWork();
+            _currentWork = null;
+            _gate.Dispose();
+        }
     }
 
     private sealed record MachineContext(string Id) : IBaseContext;
