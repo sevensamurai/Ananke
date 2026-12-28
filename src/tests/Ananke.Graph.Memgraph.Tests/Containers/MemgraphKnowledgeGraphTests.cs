@@ -133,6 +133,30 @@ public class MemgraphKnowledgeGraphTests
         EdgeEndpointChecks.NeighborsCarryNodeIdsInStoredDirectionAsync(_graph);
 
     [Test]
+    public Task Neighbors_RelationInAnyCase_MatchesAndComesBackUpperCased() =>
+        EdgeEndpointChecks.RelationMatchesWhateverItsCaseAndComesBackUpperCasedAsync(_graph);
+
+    [Test]
+    public Task UpsertEdge_RelationsDifferingOnlyInCase_AreOneEdge() =>
+        EdgeEndpointChecks.RelationsDifferingOnlyInCaseAreOneEdgeAsync(_graph);
+
+    [Test]
+    public Task UpsertEdgeAndNeighbors_RelationMemgraphRefuses_Throw() =>
+        EdgeEndpointChecks.RelationMemgraphRefusesIsRefusedAsync(_graph);
+
+    [Test]
+    public Task Neighbors_SelfLoop_ReturnedOnce() =>
+        EdgeEndpointChecks.SelfLoopIsOneNeighborAsync(_graph);
+
+    [Test]
+    public Task Upsert_ReservedPropertyName_ThrowsAndWritesNothing() =>
+        EdgeEndpointChecks.ReservedPropertyIsRefusedAndNothingWrittenAsync(_graph);
+
+    [Test]
+    public Task Upsert_OtherProperties_StoredAndReadBackUnchanged() =>
+        EdgeEndpointChecks.OtherPropertiesAreStoredAndReadBackAsync(_graph);
+
+    [Test]
     public async Task NeighborsAsync_WalkedBreadthFirstOverIncomingAndOutgoingEdges_ReachesWhatInMemoryReaches()
     {
         // a -> b <- c, b -> d: from a, c is reached only through an edge coming into b.
@@ -267,6 +291,61 @@ public class MemgraphKnowledgeGraphTests
     }
 
     [Test]
+    public async Task ExpandAsync_ReturnsTheSeedsFirstAndTheSameNodesAsInMemory()
+    {
+        var (memgraphIds, inMemory) = await BuildBothAsync();
+        string[] seeds = [memgraphIds[0], memgraphIds[3]];
+
+        var expected = await inMemory.ExpandAsync(seeds, hops: 2, maxNodes: 100);
+        var expanded = await _graph.ExpandAsync(seeds, hops: 2, maxNodes: 100);
+
+        expanded.Select(n => n.Id).ShouldBe(expected.Select(n => n.Id), ignoreOrder: true);
+        expected.Take(2).Select(n => n.Id).ShouldBe(seeds);
+        expanded.Take(2).Select(n => n.Id).ShouldBe(seeds);
+    }
+
+    [Test]
+    public async Task ExpandAsync_LimitSmallerThanTheResult_ReturnsTheSeedsBeforeAnyOtherNode()
+    {
+        var (memgraphIds, inMemory) = await BuildBothAsync();
+        string[] seeds = [memgraphIds[3], memgraphIds[0]];
+
+        foreach (var graph in (IKnowledgeGraph[])[inMemory, _graph])
+        {
+            var expanded = await graph.ExpandAsync(seeds, hops: 2, maxNodes: 3);
+            expanded.Count.ShouldBe(3);
+            expanded.Take(2).Select(n => n.Id).ShouldBe(seeds);
+            seeds.ShouldNotContain(expanded[2].Id);
+
+            var seedsOnly = await graph.ExpandAsync(seeds, hops: 2, maxNodes: 1);
+            seedsOnly.Select(n => n.Id).ShouldBe([seeds[0]]);
+        }
+    }
+
+    // a - b - c, d - e: two components, written to Memgraph and to an in-memory graph alike.
+    private async Task<(string[] Ids, InMemoryKnowledgeGraph InMemory)> BuildBothAsync()
+    {
+        var ids = Enumerable.Range(0, 5).Select(_ => $"test-{Guid.NewGuid():N}").ToArray();
+        (int From, int To)[] links = [(0, 1), (1, 2), (3, 4)];
+        var inMemory = new InMemoryKnowledgeGraph();
+        foreach (var graph in (IKnowledgeGraph[])[_graph, inMemory])
+        {
+            foreach (var id in ids)
+                await graph.UpsertNodeAsync(new GraphNode { Id = id, Kind = "entry" }).ConfigureAwait(false);
+            foreach (var (from, to) in links)
+                await graph.UpsertEdgeAsync(new GraphEdge
+                {
+                    FromId = ids[from],
+                    ToId = ids[to],
+                    Relation = "LINKS",
+                    Provenance = EdgeProvenance.Extracted,
+                }).ConfigureAwait(false);
+        }
+
+        return (ids, inMemory);
+    }
+
+    [Test]
     public async Task ExpandAsync_EmptySeeds_ReturnsEmpty()
     {
         var result = await _graph.ExpandAsync([], hops: 2, maxNodes: 100);
@@ -288,4 +367,52 @@ public class MemgraphKnowledgeGraphTests
 
     private static GraphNode MakeNode(string kind) =>
         new() { Id = $"test-{Guid.NewGuid():N}", Kind = kind };
+
+    // ── Node listing and the scorers ──────────────────────────────────────────
+
+    [Test]
+    public async Task ListNodesAsync_NodesUpserted_ReturnsThemOrderedById()
+    {
+        var kind = $"k{Guid.NewGuid():N}";
+        await _graph.UpsertNodeAsync(new GraphNode { Id = $"{kind}-b", Kind = kind });
+        await _graph.UpsertNodeAsync(new GraphNode { Id = $"{kind}-a", Kind = kind });
+
+        var nodes = await _graph.ListNodesAsync();
+
+        nodes.Where(n => n.Kind == kind).Select(n => n.Id).ShouldBe([$"{kind}-a", $"{kind}-b"]);
+        nodes.Select(n => n.Id).ShouldBe(nodes.Select(n => n.Id).Order(StringComparer.Ordinal));
+    }
+
+    [Test]
+    public async Task Scorers_SameNodesAndEdges_ScoreAsOverInMemoryGraph()
+    {
+        // The Memgraph instance is shared with other tests: a kind of this test's own scores only its nodes.
+        var kind = $"k{Guid.NewGuid():N}";
+        var memory = new InMemoryKnowledgeGraph();
+        (string From, string To)[] edges = [("a", "b"), ("a", "c"), ("b", "c"), ("b", "d"), ("c", "e"), ("e", "a"), ("d", "d")];
+        foreach (var graph in (IKnowledgeGraph[])[_graph, memory])
+        {
+            foreach (var id in (string[])["a", "b", "c", "d", "e", "f"])
+                await graph.UpsertNodeAsync(new GraphNode { Id = $"{kind}-{id}", Kind = kind });
+            foreach (var (from, to) in edges)
+                await graph.UpsertEdgeAsync(new GraphEdge
+                {
+                    FromId = $"{kind}-{from}",
+                    ToId = $"{kind}-{to}",
+                    Relation = "co_occurs",
+                    Provenance = EdgeProvenance.Inferred,
+                });
+        }
+
+        foreach (var scorer in (ICentralityScorer[])[new DegreeCentralityScorer(), new PageRankCentralityScorer()])
+        {
+            var expected = await scorer.ScoreAsync(memory, kind);
+            var actual = await scorer.ScoreAsync(_graph, kind);
+
+            expected.Count.ShouldBe(6, scorer.GetType().Name);
+            actual.Keys.Order().ShouldBe(expected.Keys.Order(), scorer.GetType().Name);
+            foreach (var (id, score) in expected)
+                actual[id].ShouldBe(score, tolerance: 1e-6f, $"{scorer.GetType().Name} {id}");
+        }
+    }
 }

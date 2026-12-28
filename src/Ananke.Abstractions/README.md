@@ -93,6 +93,7 @@ dotnet add package Ananke.Abstractions
 | `ICentralityScorer` | Rank nodes by structural importance |
 | `ICommunityDetector` | Detect graph communities/clusters |
 | `InMemoryKnowledgeGraph` | In-process graph implementation |
+| `IListableKnowledgeGraph` | A graph that lists its nodes, as the centrality scorers need (experimental, `ANNKEEXP005`) |
 | `DegreeCentralityScorer`, `PageRankCentralityScorer` | Built-in centrality algorithms |
 | `BreadthFirstExpansion` | Shared BFS traversal helper |
 

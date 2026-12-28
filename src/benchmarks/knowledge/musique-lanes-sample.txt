@@ -1,0 +1,28 @@
+# The two-lane spike's 22 questions: those of musique-spike-sample.txt's 40 where blended followed links did poorly, by
+# NNK-275's results-musique-spike.json, in the 40's order. A question is taken when followed links bring a failing
+# question's every supporting paragraph into the top 20 but not into the first six; or when a supporting paragraph
+# hybrid had in its first six is outside followed links' first six; or when one in hybrid's top 20 is outside followed
+# links' top 20. Chosen because blended links failed on them, so the choice favours any arm that is not blended links.
+# python3 -c "import json; print('\\n'.join(q['id'] for q in json.load(open('results-musique-spike.json'))['questions'] for h, f in [(q['supporting_ranks']['hybrid'], q['supporting_ranks']['followed_links'])] if (q['group'] == 'failing' and None not in f and max(f) > 6) or any(a is not None and (b is None or (a <= 6 and b > 6)) for a, b in zip(h, f))))"
+2hop__58939_213732
+2hop__611538_152907
+2hop__596188_297986
+2hop__358582_189042
+2hop__83785_461854
+2hop__157498_127908
+2hop__697790_864352
+3hop1__51933_40769_64047
+3hop1__315504_629431_124169
+3hop2__304722_602987_63959
+3hop1__540585_568433_47686
+3hop2__304722_203717_63959
+3hop1__469478_15840_36002
+3hop1__671542_651917_47686
+3hop1__145924_131905_41948
+4hop1__93601_46196_497223_15840
+4hop2__160585_14670_8987_8529
+4hop3__771862_466199_695123_72134
+4hop1__39871_314549_131976_44528
+2hop__16581_16569
+3hop1__140786_2053_5289
+3hop1__545624_2053_52946

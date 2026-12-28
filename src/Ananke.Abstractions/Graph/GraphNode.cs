@@ -28,7 +28,17 @@ public sealed record GraphNode
     public IReadOnlyList<string> EffectiveLabels =>
         Labels.Count == 0 ? [Kind] : [Kind, .. Labels.Where(l => l != Kind).Distinct()];
 
-    /// <summary>Optional key/value metadata attached to this node.</summary>
+    /// <summary>
+    /// Optional key/value metadata attached to this node. A key in <see cref="ReservedPropertyNames"/> is refused on
+    /// upsert with an <see cref="ArgumentException"/>.
+    /// </summary>
     public IReadOnlyDictionary<string, string> Properties { get; init; }
         = new Dictionary<string, string>();
+
+    /// <summary>
+    /// Property names a graph stores the node's own fields under (<c>id</c>, <c>kind</c>), compared ordinally, so
+    /// none of them can be a key of <see cref="Properties"/>.
+    /// </summary>
+    public static IReadOnlySet<string> ReservedPropertyNames { get; } =
+        new HashSet<string>(StringComparer.Ordinal) { "id", "kind" };
 }

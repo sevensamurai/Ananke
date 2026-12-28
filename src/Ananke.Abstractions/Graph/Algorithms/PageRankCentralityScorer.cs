@@ -4,6 +4,10 @@ namespace Ananke.Abstractions.Graph.Algorithms;
 /// <see cref="ICentralityScorer"/> that uses an iterative power-method PageRank.
 /// Damping factor: <c>0.85</c>; convergence tolerance: <c>1e-6</c>; max iterations: <c>100</c>.
 /// </summary>
+/// <remarks>
+/// It scores a graph that lists its nodes, an <see cref="IListableKnowledgeGraph"/>, and throws
+/// <see cref="NotSupportedException"/> for any other graph, never returning an empty result for it.
+/// </remarks>
 public sealed class PageRankCentralityScorer : ICentralityScorer
 {
     private const float DampingFactor = 0.85f;
@@ -11,30 +15,14 @@ public sealed class PageRankCentralityScorer : ICentralityScorer
     private const int MaxIterations = 100;
 
     /// <inheritdoc/>
+    /// <exception cref="NotSupportedException"><paramref name="graph"/> is not an <see cref="IListableKnowledgeGraph"/>.</exception>
     public async Task<IReadOnlyDictionary<string, float>> ScoreAsync(
         IKnowledgeGraph graph,
         string? nodeKindFilter = null,
         CancellationToken ct = default)
     {
-        if (graph is not InMemoryKnowledgeGraph inMemory)
-            return new Dictionary<string, float>();
-
-        // Collect all nodes (optionally filtered by kind).
-        var nodeIds = new List<string>();
-        foreach (var id in inMemory.AllNodeIds)
-        {
-            ct.ThrowIfCancellationRequested();
-            if (nodeKindFilter is null)
-            {
-                nodeIds.Add(id);
-            }
-            else
-            {
-                var node = await graph.GetNodeAsync(id, ct).ConfigureAwait(false);
-                if (node is not null && node.EffectiveLabels.Contains(nodeKindFilter))
-                    nodeIds.Add(id);
-            }
-        }
+        var nodeIds = (await CentralityNodes.ListAsync(graph, nodeKindFilter, nameof(PageRankCentralityScorer), ct)
+            .ConfigureAwait(false)).ConvertAll(node => node.Id);
 
         var n = nodeIds.Count;
         if (n == 0)

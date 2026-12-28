@@ -100,7 +100,7 @@ public sealed class EpisodeTrajectoryBuilderTests
         await new EpisodeTrajectoryBuilder(_store, new FakeTimeProvider(now)).BuildAsync(_graph);
 
         var edges = await _graph.NeighborsAsync("entry:e1");
-        edges.Select(e => e.Relation).ShouldBe(["step_of", "follows"], ignoreOrder: true);
+        edges.Select(e => e.Relation).ShouldBe(["STEP_OF", "FOLLOWS"], ignoreOrder: true);
         edges.ShouldAllBe(e => e.ObservedAt == now);
     }
 

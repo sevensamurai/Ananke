@@ -223,7 +223,7 @@ In-memory impl: `InMemoryKnowledgeStore`
 Qdrant impl: `QdrantKnowledgeStore` (`Ananke.Qdrant`)
 Postgres impl: `PostgresKnowledgeStore` (`Ananke.Postgres`, experimental `ANNKEEXP004`)
 Hybrid weights: `SearchOptions.DenseWeight`, `KeywordWeight` (in-memory and Postgres)
-Chunk ids: `{source}:chunk:{hash}`, from the chunk's text; a re-index replaces only the chunks `DocumentProcessor` wrote (`document_chunk: true`)
+Chunk ids: `{source}:chunk:{hash}`, from the chunk's text; a re-index replaces only the chunks `DocumentProcessor` wrote (`document_chunk: true`); through an `EntityScopedKnowledgeStore` the store it scopes holds them as `{entity}:{id}`
 Records: `DatedRecordExtractor<TRecord>` (quote-checked), `DatedRecordWriter<TRecord>` (written by people), `DatedRecordReader<TRecord>`
 
 ### Empirical Memory

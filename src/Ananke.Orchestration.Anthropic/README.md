@@ -41,6 +41,7 @@ var agentJob = AgentJobFactory
 
 - Full `IStreamingAgentModel` implementation (streaming + non-streaming)
 - Tool calling with automatic function dispatch
+- Structured output: a request's `ResponseFormat` is sent as Anthropic's structured output format, with the schema as given. A schema the service does not take (a `Dictionary` property, `minimum`, an object without `additionalProperties: false`) fails with the service's 400
 - Configurable max tokens (default 4096)
 - Works with Claude Opus, Sonnet, and Haiku models
 

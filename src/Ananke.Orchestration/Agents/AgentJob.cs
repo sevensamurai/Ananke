@@ -19,7 +19,8 @@ public sealed class AgentJob<TState, TResponse> : IJob<TState>, IProfileAwareJob
 {
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
-        PropertyNameCaseInsensitive = true
+        PropertyNameCaseInsensitive = true,
+        Converters = { new SchemaEnumConverter(), new SchemaDurationConverter() }
     };
 
     // Cache the generated JSON schema once per (TResponse, TState) pair to avoid

@@ -14,6 +14,8 @@ namespace Ananke.Learning.Knowledge.Analytics;
 /// by the PageRank damping factor; bridge tags that connect distinct topic clusters
 /// score higher than frequency alone would suggest — making them better recall
 /// discriminators.
+/// The graph must list its nodes, an <see cref="IListableKnowledgeGraph"/>; <see cref="ComputeAsync"/> throws
+/// <see cref="NotSupportedException"/> for any other graph once the memory holds enough entries.
 /// </remarks>
 public sealed class GraphTagImportanceTracker(
     IKnowledgeGraph graph,
@@ -23,6 +25,7 @@ public sealed class GraphTagImportanceTracker(
     private readonly PageRankCentralityScorer _scorer = new();
 
     /// <inheritdoc />
+    /// <exception cref="NotSupportedException">The graph is not an <see cref="IListableKnowledgeGraph"/>.</exception>
     public async Task<TagImportanceMap?> ComputeAsync(
         IEmpiricalMemory memory, CancellationToken ct = default)
     {

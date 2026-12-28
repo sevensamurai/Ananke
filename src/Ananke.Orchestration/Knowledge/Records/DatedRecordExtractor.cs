@@ -129,10 +129,21 @@ public sealed partial class DatedRecordExtractor<TRecord> : IDocumentRecords
     /// </summary>
     public const string ExtractedKey = "extracted";
 
+    /// <summary>
+    /// How a record is stored under <see cref="RecordKey"/> and read back. Not for a model's reply, which
+    /// <see cref="ReplyJson"/> reads: a change here must still read the records already in a store.
+    /// </summary>
     private static readonly JsonSerializerOptions Json = new()
     {
         PropertyNameCaseInsensitive = true,
         Converters = { new JsonStringEnumConverter() },
+    };
+
+    /// <summary>Reads a reply's values as <see cref="Format"/>'s schema asks for them.</summary>
+    private static readonly JsonSerializerOptions ReplyJson = new()
+    {
+        PropertyNameCaseInsensitive = true,
+        Converters = { new SchemaEnumConverter(), new SchemaDurationConverter() },
     };
 
     private static readonly AgentResponseFormat Format =
@@ -196,7 +207,7 @@ public sealed partial class DatedRecordExtractor<TRecord> : IDocumentRecords
         IReadOnlyList<TRecord> records;
         try
         {
-            records = JsonSerializer.Deserialize<Reply>(JsonReply.Extract(response.Text ?? ""), Json)?.Records
+            records = JsonSerializer.Deserialize<Reply>(JsonReply.Extract(response.Text ?? ""), ReplyJson)?.Records
                 ?? throw new JsonException("The reply had no records.");
         }
         catch (JsonException e)

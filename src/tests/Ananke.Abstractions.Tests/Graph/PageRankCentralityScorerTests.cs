@@ -106,4 +106,15 @@ public sealed class PageRankCentralityScorerTests
         Relation = "co_occurs",
         Provenance = EdgeProvenance.Inferred,
     };
+
+    [Test]
+    public async Task ScoreAsync_GraphThatDoesNotListItsNodes_ThrowsNotSupported()
+    {
+        var graph = new UnlistedKnowledgeGraph();
+        await graph.UpsertNodeAsync(new GraphNode { Id = "a", Kind = "tag" });
+
+        var thrown = await Should.ThrowAsync<NotSupportedException>(() => _scorer.ScoreAsync(graph));
+
+        thrown.Message.ShouldContain(nameof(UnlistedKnowledgeGraph));
+    }
 }

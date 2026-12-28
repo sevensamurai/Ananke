@@ -122,4 +122,13 @@ public sealed class KnowledgeReportExporterTests
                 ["tag:effect/oom"] = 0,
             });
     }
+
+    [Test]
+    public async Task ExportAsync_GraphThatDoesNotListItsNodes_ThrowsNotSupported()
+    {
+        var graph = new UnlistedKnowledgeGraph();
+        await graph.UpsertNodeAsync(new GraphNode { Id = "tag:a", Kind = "tag" });
+
+        await Should.ThrowAsync<NotSupportedException>(() => new KnowledgeReportExporter(graph).ExportAsync(_outputDir));
+    }
 }

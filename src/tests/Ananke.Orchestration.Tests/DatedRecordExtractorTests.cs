@@ -1,4 +1,7 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using Ananke.Abstractions.Agents;
+using Ananke.Orchestration.Agents;
 using Ananke.Orchestration.Knowledge;
 using Ananke.Orchestration.Knowledge.Catalog;
 using Ananke.Orchestration.Knowledge.Documents;
@@ -319,6 +322,97 @@ public class DatedRecordExtractorTests
         var stored = (await StoredAsync()).Single();
         stored.Metadata[DatedRecordExtractor<QuotedDecision>.QuoteKey].ShouldBe("built on OpenIddict");
         stored.Metadata.ShouldNotContainKey(DatedRecordExtractor<QuotedDecision>.SectionKey);
+    }
+
+    [Test]
+    public async Task ExtractAsync_AnEnumNameAndAnIsoDuration_AreReadAndReadBackFromTheStore()
+    {
+        _model.Reply = """{"records": [{"Statement": "Move the store", "Priority": "High", "Length": "PT1H30M"}]}""";
+
+        (await ExtractedAsync<Estimate>(e => e.Statement))
+            .ShouldBe(new Estimate("Move the store", Priority.High, TimeSpan.FromMinutes(90)));
+    }
+
+    [Test]
+    public async Task ExtractAsync_AnEnumWithItsOwnConverter_IsReadByItAndReadBackFromTheStore()
+    {
+        _model.Reply = """{"records": [{"Statement": "The audit", "Grade": "ko"}]}""";
+
+        (await ExtractedAsync<Graded>(g => g.Statement)).ShouldBe(new Graded("The audit", Grade.Fail));
+    }
+
+    [TestCase(0, Grade.Pass)]
+    [TestCase(1, Grade.Fail)]
+    public async Task ExtractAsync_AWordTheSchemaListsForAnEnumWithItsOwnConverter_IsReadAsItsMember(int listed, Grade member)
+    {
+        var word = JsonDocument.Parse(JsonSchemaGenerator.Generate<Graded>()).RootElement
+            .GetProperty("properties").GetProperty("Grade").GetProperty("enum")[listed].GetString();
+        _model.Reply = $$"""{"records": [{"Statement": "The audit", "Grade": "{{word}}"}]}""";
+
+        (await ExtractedAsync<Graded>(g => g.Statement)).ShouldBe(new Graded("The audit", member));
+    }
+
+    [Test]
+    public async Task ExtractAsync_EnumNamesListedWithCommas_AreNotReadAsAnotherMember()
+    {
+        _model.Reply = """{"records": [{"Statement": "Move the store", "Priority": "Medium, High", "Length": "01:00:00"}]}""";
+
+        await Should.ThrowAsync<RecordExtractionException>(() => ExtractedAsync<Estimate>(e => e.Statement));
+    }
+
+    [Test]
+    public void Read_ARecordStoredWithCombinedFlags_ReadsThem()
+    {
+        var chunk = new KnowledgeChunk
+        {
+            Id = "0002.md:record:0",
+            Text = "The audit",
+            Score = 1,
+            Metadata = new Dictionary<string, string>
+            {
+                [DatedRecordExtractor<Tagged>.RecordKey] = """{"Statement":"The audit","Areas":"Api, Web"}""",
+            },
+        };
+
+        DatedRecordExtractor<Tagged>.Read(chunk).ShouldBe(new Tagged("The audit", Areas.Api | Areas.Web));
+    }
+
+    public enum Priority { Low, Medium, High, Urgent }
+
+    [JsonConverter(typeof(GradeConverter))]
+    public enum Grade { Pass, Fail }
+
+    [Flags]
+    public enum Areas { None = 0, Api = 1, Web = 2 }
+
+    public sealed record Estimate(string Statement, Priority Priority, TimeSpan Length);
+
+    public sealed record Graded(string Statement, Grade Grade);
+
+    public sealed record Tagged(string Statement, Areas Areas);
+
+    /// <summary>The one record of <see cref="_model"/>'s reply, as it is read back from the store.</summary>
+    private async Task<TRecord?> ExtractedAsync<TRecord>(Func<TRecord, string> text)
+    {
+        var extractor = new DatedRecordExtractor<TRecord>(_model, _records, new DatedRecordOptions<TRecord>
+        {
+            Instructions = "Extract the records.",
+            Text = text,
+        });
+        await extractor.ExtractAsync("0002.md", Document, Header).ConfigureAwait(false);
+
+        var stored = await _records.SearchAsync("store audit", new SearchOptions { Mode = SearchMode.Sparse, TopK = 20 })
+            .ConfigureAwait(false);
+        return DatedRecordExtractor<TRecord>.Read(stored.Single());
+    }
+
+    private sealed class GradeConverter : JsonConverter<Grade>
+    {
+        public override Grade Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+            reader.GetString() == "ko" ? Grade.Fail : Grade.Pass;
+
+        public override void Write(Utf8JsonWriter writer, Grade value, JsonSerializerOptions options) =>
+            writer.WriteStringValue(value == Grade.Fail ? "ko" : "ok");
     }
 
     /// <summary>Answers every call with <see cref="Reply"/>, keeping the requests.</summary>

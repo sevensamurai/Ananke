@@ -1,0 +1,66 @@
+question: 1
+fact: Father of Asahd is an album by DJ Khaled | Father of Asahd.txt | DJ Khaled.txt
+fact: DJ Khaled went to Dr. Phillips High School | DJ Khaled.txt | Dr. Phillips High School.txt
+fact: Mark Ruiz, an Olympic diver, went to Dr. Phillips High School | Mark Ruiz.txt | Dr. Phillips High School.txt
+fact: Mark Ruiz was on the United States team at the 2000 and the 2004 Olympic Games: two teams | Mark Ruiz.txt | Dr. Phillips High School.txt
+
+question: 3
+fact: G40 is a district of the G postcode area (Glasgow) | G postcode area.txt | List of postcode areas in the United Kingdom.txt
+fact: G40 covers Bridgeton, Calton and Dalmarnock | G postcode area.txt | Bridgeton, Glasgow.txt | Calton, Glasgow.txt | Dalmarnock.txt
+fact: Bridgeton railway station is at Bridgeton Cross and serves Bridgeton | Bridgeton, Glasgow.txt | Bridgeton railway station.txt
+fact: Dalmarnock railway station serves Dalmarnock | Dalmarnock.txt
+fact: no railway station is named in Calton | Calton, Glasgow.txt
+
+question: 15
+fact: the top three of the WTA singles ranking on 29 July 2024 are Iga Świątek, Coco Gauff and Aryna Sabalenka (no article states it as of that day: the WTA article's ranking table is rendered as of the fetch) | Women's Tennis Association.txt
+fact: Aryna Sabalenka's father, Sergey, was an ice hockey player | Aryna Sabalenka.txt
+fact: Iga Świątek's father is a former rower, not a hockey player | Iga Świątek.txt
+fact: Coco Gauff's father played college basketball, not hockey | Coco Gauff.txt
+
+question: 25
+fact: Even Worse (1988) is "Weird Al" Yankovic's fifth studio album | _Weird Al_ Yankovic.txt | Even Worse.txt
+fact: the fifth song on Even Worse is "I Think I'm a Clone Now", a parody of Tiffany's "I Think We're Alone Now" | Even Worse.txt
+fact: Tiffany (Tiffany Darwish) is the pop singer parodied | Even Worse.txt | Tiffany Darwish.txt
+fact: The Color of Silence (2000) is Tiffany's fifth studio album | Tiffany Darwish.txt | The Color of Silence.txt
+fact: the fifth song on The Color of Silence is "Keep Walking" | The Color of Silence.txt
+
+question: 31
+fact: Martin Heidegger wrote Being and Time | Being and Time.txt
+fact: Jean-Paul Sartre was awarded the 1964 Nobel Prize in Literature | 1964 Nobel Prize in Literature.txt
+fact: Roger Bannister ran the first four-minute mile | Four-minute mile.txt | Roger Bannister.txt
+fact: Roger Bannister's middle name is Gilbert (Sir Roger Gilbert Bannister) | Roger Bannister.txt
+
+question: 32
+fact: The Dragonfly Sea was published by Knopf | The Dragonfly Sea.txt
+fact: Alfred A. Knopf (the publisher) was founded by Blanche Wolf Knopf and Alfred A. Knopf Sr. | Alfred A. Knopf.txt
+fact: Alfred A. Knopf Sr. studied at Columbia University | Alfred A. Knopf Sr.txt
+fact: Columbia University was founded as King's College | Columbia University.txt
+
+question: 37
+fact: the six main cast members of Friends are Jennifer Aniston, Courteney Cox, Lisa Kudrow, Matt LeBlanc, Matthew Perry and David Schwimmer | Friends.txt
+fact: Jennifer Aniston appeared in music videos (Tom Petty's "Walls", Melissa Etheridge's "I Want to Be in Love") | Jennifer Aniston.txt
+fact: Courteney Cox appeared in music videos (Bruce Springsteen's "Dancing in the Dark", Toad the Wet Sprocket's "Good Intentions") | Courteney Cox.txt
+fact: Matt LeBlanc appeared in music videos (Bon Jovi's "Miracle" and "Say It Isn't So", Alanis Morissette's "Walk Away") | Matt LeBlanc.txt
+fact: no music video is named for Lisa Kudrow, Matthew Perry or David Schwimmer | Lisa Kudrow.txt | Matthew Perry.txt | David Schwimmer.txt
+
+question: 39
+fact: Donahoe, Texas is within the Bartlett Independent School District | Donahoe, Texas.txt
+fact: the Bartlett Independent School District's mascot is the bulldog (no article states it: Bartlett ISD's names its colours only) | Bartlett Independent School District.txt
+fact: the bulldog's origin is England | Bulldog.txt | England.txt
+
+question: 41
+fact: Skeeter Newsome managed the Schenectady Blue Jays in 1953 | Schenectady Blue Jays.txt
+fact: Skeeter Newsome played for the Philadelphia Athletics, the Boston Red Sox and the Philadelphia Phillies | Skeeter Newsome.txt
+
+question: 42
+fact: Benjamin Robert Haydon painted The Anti-Slavery Society Convention, 1840 | World Anti-Slavery Convention.txt | Benjamin Robert Haydon.txt
+fact: Haydon painted the Mock Election (1827), about an election in the King's Bench Prison | Benjamin Robert Haydon.txt
+
+question: 43
+fact: on Meghan Markle's veil New Zealand is represented by the kowhai (Sophora microphylla) | Wedding dress of Meghan Markle.txt
+fact: Sophora microphylla has yellow flowers | Sophora microphylla.txt
+
+question: 49
+fact: Alan Powell is the male lead of The Song (2014 film) | The Song (2014 film).txt
+fact: Alan Powell was a member of Anthem Lights from its start in 2007 | Anthem Lights.txt
+fact: Anthem Lights began performing in 2007 under the name Yellow Cavalier | Anthem Lights.txt

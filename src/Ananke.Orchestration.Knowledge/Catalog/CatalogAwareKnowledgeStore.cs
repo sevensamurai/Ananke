@@ -239,6 +239,12 @@ public sealed class CatalogAwareKnowledgeStore : IListableKnowledgeStore
         chunk.Metadata.TryGetValue(key, out var value) && !string.IsNullOrEmpty(value);
 
     /// <inheritdoc />
+    /// <summary>
+    /// The ids of chunks <see cref="Documents.DocumentProcessor"/> deletes once the upsert under way is written: an
+    /// upsert builds and counts each entry as if they were gone already.
+    /// </summary>
+    internal static readonly AsyncLocal<IReadOnlySet<string>?> Deleting = new();
+
     public async Task UpsertAsync(IEnumerable<KnowledgeDocument> documents, CancellationToken ct = default)
     {
         var docList = documents.ToList();
@@ -262,6 +268,8 @@ public sealed class CatalogAwareKnowledgeStore : IListableKnowledgeStore
             // A source with chunks DocumentProcessor wrote is built and counted from those alone, so a document of the
             // host's own stored under it leaves the entry as it is.
             var stored = await _inner.TryListAsync(new KnowledgeFilter { ["source"] = source }, int.MaxValue, ct).ConfigureAwait(false);
+            if (Deleting.Value is { Count: > 0 } deleting)
+                stored = stored?.Where(c => !deleting.Contains(c.Id)).ToList();
             var processed = group.Any(IsProcessed) || stored?.Any(IsProcessed) == true;
             var chunks = group.Where(d => !processed || IsProcessed(d)).ToList();
             if (chunks.Count == 0)

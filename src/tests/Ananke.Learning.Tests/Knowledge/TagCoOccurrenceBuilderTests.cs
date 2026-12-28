@@ -127,7 +127,7 @@ public sealed class TagCoOccurrenceBuilderTests
             .. await _graph.NeighborsAsync("entry:e1"),
             .. await _graph.NeighborsAsync("tag:cause/gc", relation: "co_occurs"),
         ];
-        edges.Select(e => e.Relation).Distinct().ShouldBe(["tagged", "co_occurs"], ignoreOrder: true);
+        edges.Select(e => e.Relation).Distinct().ShouldBe(["TAGGED", "CO_OCCURS"], ignoreOrder: true);
         edges.ShouldAllBe(e => e.ObservedAt == now);
     }
 

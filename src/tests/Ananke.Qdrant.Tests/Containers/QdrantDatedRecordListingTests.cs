@@ -118,4 +118,27 @@ public class QdrantDatedRecordListingTests
         listed.Select(c => c.Id).Distinct().Count().ShouldBe(600);
         listed.Take(300).ShouldAllBe(c => c.Metadata["effective_at"].StartsWith("2026-11-01"));
     }
+    /// <summary>
+    /// A store with a read-only key lists by date a collection whose date index exists, though Qdrant refuses it the
+    /// call that would make the index.
+    /// </summary>
+    [Test]
+    public async Task ListAsync_ByDateWithAReadOnlyKey_ListsInOrder()
+    {
+        var collection = QdrantServer.NewCollection("read-only");
+        var writer = new QdrantKnowledgeStore(QdrantServer.Require(), new InMemoryEmbedder(), collection, vectorSize: 64);
+        await writer.UpsertAsync([.. new[] { "2026-11-02", "2026-11-03", "2026-11-01" }.Select(date => new KnowledgeDocument
+        {
+            Id = date,
+            Text = $"Note of {date}",
+            Metadata = new Dictionary<string, string> { ["effective_at"] = $"{date}T00:00:00+00:00" },
+        })]);
+        var order = new KnowledgeDateOrder("effective_at");
+        await writer.ListAsync(new KnowledgeFilter(), order: order);
+
+        var reader = new QdrantKnowledgeStore(QdrantServer.ReadOnlyClient!, new InMemoryEmbedder(), collection, vectorSize: 64);
+        var listed = await reader.ListAsync(new KnowledgeFilter(), order: order);
+
+        listed.Select(c => c.Id).ShouldBe(["2026-11-03", "2026-11-02", "2026-11-01"]);
+    }
 }

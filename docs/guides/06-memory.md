@@ -70,7 +70,8 @@ gets its occurrence number on the second id (`{hash}-2`).
 it are deleted, so anything else your code stores under the same `source` stays. When the store can list
 (`IListableKnowledgeStore`: in-memory, Postgres, Qdrant), a chunk whose text didn't change is not written again: metadata
 keys your code gave it (`UpdateMetadataAsync`) stay, while those the processor writes (`processor_keys` names them) are
-brought up to date; chunks no longer in the document are deleted, and so are chunks indexed before they carried the
+brought up to date; chunks no longer in the document are deleted once the changed ones are written (so a write that
+fails keeps the old passages, and a store with a size limit needs room for both), and so are chunks indexed before they carried the
 marker (ids `{source}:chunk:0`, `:1`…). A store that can't list has every chunk of the source deleted and written again,
 and keeps those older chunks until you delete them once, by their ids or by `source`.
 `LinkedDocumentReader`, `AutoDescribeAsync` and `DocumentLinkExtractor` read only the chunks carrying the marker too, so
@@ -281,7 +282,9 @@ with a reader given the same name. `CompositeDocumentRecords` throws `ArgumentEx
 delete each other's records: one with no `RecordType` beside another extractor on its store, or two with the same
 `RecordType` on one store. A store reached through a `LinkedKnowledgeStore`, `CatalogAwareKnowledgeStore` or
 `EntityScopedKnowledgeStore` counts as the store they decorate, so an extractor on an entity-scoped store beside one of
-its `RecordType` on the store it scopes is refused, while two scoped to different entities are not; past that, stores
+its `RecordType` on the store it scopes is refused, while two scoped to different entities are not, and each keeps its
+own records: an `EntityScopedKnowledgeStore` puts its entity in the ids it writes in the store it scopes
+(`{entity}:{source}:record:{type}:{n}`, as for chunks) and gives back the ids without it; past that, stores
 are told apart by reference, so two store instances over one table or collection are not told apart: give the
 extractors the same instance.
 

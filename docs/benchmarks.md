@@ -7,6 +7,18 @@ BEIR's SciFact (finding scientific abstracts). What is measured is what a produc
 chunker, keyword (`Sparse`), vector (`Dense`) and `Hybrid` search, in memory and on Postgres, and a model answering
 from the results.
 
+**What runs where.** Three kinds of work are on this page, and only the last one is paid for:
+
+- **Keyword search (`Sparse`)** uses no model of any kind: it counts words.
+- **Vector search (`Dense`), and `Hybrid` with it,** uses a small embedding model, bge-small-en-v1.5, on every
+  passage when the index is built and on every question. It runs on the local CPU inside the process: no API call,
+  no key, no spend, but it is a model and it takes time.
+- **Answers** come from one hosted language model, `openai/gpt-6-luna` through OpenRouter, one paid call per question.
+
+In these runs Ananke called no language model to build its index or to search: its optional steps that do, such as
+`CatalogKeywordExtractor` and `DocumentLinkExtractor`, were not used. Where this page says "no language model call",
+the embedding model above may still have run.
+
 Every figure on this page comes from a run of the public harness in
 [`src/benchmarks/knowledge`](../src/benchmarks/knowledge/) on code of the 0.9.4 release line, as measured. No answer
 was corrected, dropped or scored again by hand, and a figure below a published baseline stays on the page.
@@ -23,19 +35,20 @@ things. SciFact tests finding the right document for a question; MultiHop-RAG, a
 news articles; MuSiQue, chains one search cannot follow: questions built from two to four steps, where a later step
 needs a paragraph about something the question never mentions. On finding documents, Ananke's vector search matches
 the embedder's published figure and its keyword search is level with BM25 or just below it. On answering from several
-articles, it is at least as good as Cognee on the same questions, not shown better. Before the first question,
-Ananke's index took 12.5 minutes in memory (embedding the corpus on the CPU), or 16 seconds on Postgres with the
-vectors cached, and no model spend; Cognee's graph took 65 minutes and $5.21 of model calls. On chains it is weak: one
-search finds every paragraph of a chain in its top 20 for 27% to 39% of the questions (under 4% of the 4-hop ones),
-and its answers score below MuSiQue's own trained baselines, in a harder setting. An agent that has to follow a chain
-needs more than one search, which these runs do not measure.
+articles, it is at least as good as Cognee on the same questions, not shown better. Both sides embed with the same
+small model on the local CPU, at no spend. Ananke's index is that embedding and nothing more: 12.5 minutes. Cognee
+also builds a graph with a language model, a step Ananke's runs did not take: 65 minutes and $5.21 of model calls for
+its whole build. On chains it is weak: one search finds every paragraph of a chain in its top 20 for 27% to 39% of the
+questions (under 4% of the 4-hop ones), and its answers score below MuSiQue's own trained baselines, in a harder
+setting. An agent that has to follow a chain needs more than one search, which these runs do not measure.
 
 - **[MultiHop-RAG](benchmarks.md#multihop-rag), against Cognee:** on 200 held-out questions, the same prompt and
   model, Ananke answered 65.5% and 68.5% (in memory, two unchanged runs) and 65.0% (Postgres) by the dataset's rule,
   Cognee's context 62.5% (its `CHUNKS` search at 30 results, chosen by a tuning pass). Ananke is ahead on every run
   and every rule, by 2.5 to 6 points, and no difference is significant (McNemar's exact p 0.07 to 0.57): at least as
-  good as Cognee on these questions, not shown better. Cognee's graph took 65 minutes and $5.21 of model calls to
-  build; Ananke's index, no model spend.
+  good as Cognee on these questions, not shown better. Cognee's build, graph included, took 65 minutes and $5.21 of
+  language-model calls; Ananke's index, 12.5 minutes of local embedding and no spend
+  ([what each side cost](benchmarks.md#what-each-side-cost)).
 - **[MuSiQue](benchmarks.md#musique):** answer F1 0.375 and 0.385 (two runs), 0.04 to 0.12 below MuSiQue's own
   trained baselines, in a harder setting: one search over 4,465 pooled paragraphs, six results, a model never trained
   on it.
@@ -83,9 +96,10 @@ joined into one result (`MaxPerSource = 3`, `JoinPerSource`): 4,100 chunks.
 
 **Run:** Ananke `50ecbecc` (the answers' harness at `372beffa`), bge-small-en-v1.5, `openai/gpt-6-luna`, 2026-12-09.
 
-### Finding the evidence (no model call)
+### Finding the evidence (no language model call)
 
-All 2,255 questions that have evidence, top 10 results:
+All 2,255 questions that have evidence, top 10 results. `Sparse` runs no model; `Dense` and `Hybrid` embed each
+question with the local embedding model:
 
 | Store, mode | All evidence articles in top 10 | Evidence recall@10 | Fact recall@10 | MRR@10 |
 |---|---|---|---|---|
@@ -180,10 +194,27 @@ built on a false premise instead of saying it can't.
 
 ### What each side cost
 
-| | Before the first question | Model spend to build | 200 answers |
-|---|---|---|---|
-| Ananke | 12.5 minutes in memory, embedding the corpus on the CPU; 16 seconds on Postgres with the vectors cached | none | $0.15 to $0.18 |
-| Cognee 1.6.12 | 15 seconds to add, 65 minutes to build the graph (3,193 model calls) | $5.21 | $0.36, on Cognee's longer context |
+Both sides embedded locally with the same model and paid nothing for it, and both answered with the same hosted
+model. The difference in spend before the first question is one step: Cognee builds a graph with a language model,
+and Ananke's runs had no such step.
+
+| | Ananke | Cognee 1.6.12 |
+|---|---|---|
+| Embedding the corpus | bge-small-en-v1.5 on the local CPU: 12.5 minutes, no spend | the same model on the local CPU (fastembed), no spend; not timed apart from the build |
+| Building with a language model | none: not used in these runs | its graph: 3,193 calls to `openai/gpt-6-luna`, $5.21 |
+| Time before the first question | 12.5 minutes, all of it the embedding | 15 seconds to add, then 65 minutes to build (embedding and graph together) |
+| 200 answers | $0.15 to $0.18 | $0.36, on Cognee's longer context |
+
+What the times do and do not compare:
+
+- **The two build times are not the same kind of work.** Ananke's is local computation only. Cognee's is mostly calls
+  to a hosted model, at most 32 at once (the one setting changed, above); with more at once it would likely be
+  shorter, and it depends on the provider that day. Read it as what the build took in this setup, not as a speed
+  comparison of the two libraries.
+- **Ananke's embedding time depends on the machine.** It was measured on a 4-core CPU with no GPU.
+- **With the vectors already cached,** Ananke's index loads in 16 seconds on Postgres. That is a second run, not a
+  first one, and is not the figure to set against Cognee's build.
+- **The answers differ in spend because of context length,** not price: the same model answered both sides.
 
 Cognee's held-out context held 78% of the evidence sentences, at a median of 60,800 characters per question. Its
 tuning pass cost $0.64.
@@ -201,7 +232,7 @@ each paragraph once.
 **Run:** Ananke `10aaa213` (library as at `ac284ef4`; the second unanswerable run at `4202ebfd`), bge-small-en-v1.5,
 `openai/gpt-6-luna`, 2026-12-09. Default settings, nothing tuned on the sample.
 
-### Finding the supporting paragraphs (no model call)
+### Finding the supporting paragraphs (no language model call)
 
 805 supporting paragraphs for the 300 questions. Recall@k: the share of a question's supporting paragraphs in its top
 k. All@k: the questions with every one of them there.
@@ -293,7 +324,8 @@ FiQA's data is for non-commercial use only.
 - **Answers flip between runs.** Two unchanged MultiHop-RAG runs differ on 26 of the 200 answers by the dataset's rule
   (14 by words, 16 strict), about 1 in 10, and by 3 points; MuSiQue's two runs differ on 79 of 300, about 1 in 4,
   mostly between declining and a guess. So a difference of a few points between two answer figures is not one.
-  Retrieval makes no model call and does not vary.
+  Retrieval calls no language model and does not vary: keyword search runs no model, and the local embedding model
+  gives the same vectors each time.
 - **In memory and Postgres differ, a little.** `Dense` is the same on both. Keyword search, and `Hybrid` with it, is
   not: all evidence in the top 10 on MultiHop-RAG 68.51% in memory against 67.23% on Postgres; nDCG@10 on SciFact
   0.6470 against 0.6660 (0.019 apart); MuSiQue's Recall@20 0.6300 against 0.6336. Answers on MultiHop-RAG: 65.5% in
@@ -318,9 +350,10 @@ FiQA's data is for non-commercial use only.
 
 ## Running it again
 
-From [`src/benchmarks/knowledge`](../src/benchmarks/knowledge/), whose README has every command. These produce the
-first table on this page, MultiHop-RAG retrieval in each mode and store, with no model call and no key (Python, the
-.NET SDK `global.json` names, and Docker for Postgres, as that README lists):
+From [`src/benchmarks/knowledge`](../src/benchmarks/knowledge/), whose README has every command. These produce the first
+table on this page, MultiHop-RAG retrieval in each mode and store, with no language model call, no key and no spend (the
+embedding model is downloaded and run locally) (Python, the .NET SDK `global.json` names, and Docker for Postgres, as
+that README lists):
 
 ```bash
 git clone https://github.com/sevensamurai/Ananke.git
@@ -344,3 +377,23 @@ bash postgres.sh down
 The in-memory keyword figure is the `Sparse` entry's `all_evidence@10`. The answers, Cognee's script, MuSiQue and
 SciFact each have their section in that README; the answer runs need an OpenRouter key and spend a few cents to a few
 dollars, as the costs above show.
+
+### What running it again costs
+
+What each part cost here, through OpenRouter at its prices on 2026-12-08 and 2026-12-09, on the host above. The
+spend is what each run's results file records.
+
+| Part | Time | Spend |
+|---|---|---|
+| Ananke, retrieval on all three sets | the first run embeds each corpus on the CPU: 12.5 minutes (MultiHop-RAG), 14 minutes (SciFact), 4 minutes (MuSiQue); later runs reuse the cached vectors | none |
+| Ananke, MultiHop-RAG answers, 200 questions | not recorded | $0.15 to $0.18 a run; three runs, $0.51 |
+| Ananke, MuSiQue answers and unanswerable twins, 300 questions each | not recorded | $0.06 to $0.07 a run; four runs, $0.27 |
+| Cognee, build | 65 minutes | $5.21 |
+| Cognee, tuning pass and 200 answers | not recorded | $0.64 and $0.36 |
+
+So the Ananke side of this page costs about $0.80 to run again and the Cognee side about $6.20. The answer runs' wall
+time was not recorded. Every command that spends takes a spending stop, and prices and the model behind a name
+change, so expect other amounts on another day.
+
+Not measured: Ananke with a hosted embedding model in place of the local one. It would add a small spend, take the
+embedding off the CPU, and give other scores, since it is another embedder.

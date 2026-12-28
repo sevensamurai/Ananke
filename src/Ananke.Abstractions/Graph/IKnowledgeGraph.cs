@@ -6,7 +6,11 @@ namespace Ananke.Abstractions.Graph;
 /// </summary>
 public interface IKnowledgeGraph
 {
-    /// <summary>Inserts or replaces a node by its <see cref="GraphNode.Id"/>.</summary>
+    /// <summary>
+    /// Inserts or replaces a node by its <see cref="GraphNode.Id"/>. Throws <see cref="ArgumentException"/>, naming
+    /// the key and writing nothing, when a key of <see cref="GraphNode.Properties"/> is in
+    /// <see cref="GraphNode.ReservedPropertyNames"/>.
+    /// </summary>
     Task UpsertNodeAsync(GraphNode node, CancellationToken ct = default);
 
     /// <summary>
@@ -15,7 +19,8 @@ public interface IKnowledgeGraph
     /// is only promoted (never demoted): <see cref="EdgeProvenance.Inferred"/> →
     /// <see cref="EdgeProvenance.Extracted"/> is allowed;
     /// <see cref="EdgeProvenance.Extracted"/> → <see cref="EdgeProvenance.Inferred"/>
-    /// is silently ignored.
+    /// is silently ignored. Throws <see cref="ArgumentException"/>, naming the key and writing nothing, when a key of
+    /// <see cref="GraphEdge.Properties"/> is in <see cref="GraphEdge.ReservedPropertyNames"/>.
     /// </summary>
     Task UpsertEdgeAsync(GraphEdge edge, CancellationToken ct = default);
 
@@ -24,7 +29,7 @@ public interface IKnowledgeGraph
 
     /// <summary>
     /// Returns all edges whose <see cref="GraphEdge.FromId"/> or
-    /// <see cref="GraphEdge.ToId"/> equals <paramref name="nodeId"/>.
+    /// <see cref="GraphEdge.ToId"/> equals <paramref name="nodeId"/>, each once (a self-loop included).
     /// When <paramref name="relation"/> is non-null only edges with a matching
     /// <see cref="GraphEdge.Relation"/> are included.
     /// </summary>

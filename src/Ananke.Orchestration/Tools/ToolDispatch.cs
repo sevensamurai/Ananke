@@ -16,10 +16,56 @@ namespace Ananke.Orchestration.Tools;
 internal static class ToolDispatch
 {
     /// <summary>
-    /// The answer to a call, within a turn, to a tool that already returned a non-retryable error:
-    /// the tool loops do not run it again.
+    /// The answer to a call, within a turn, that already returned a non-retryable error
+    /// (<see cref="FatalKey"/>): the tool loops do not run it again.
     /// </summary>
     public const string NotRunAfterFatal = "Not executed: this tool returned a permanent error earlier in this turn.";
+
+    /// <summary>
+    /// A call's tool and its arguments with the keys of every object in order and no whitespace, so the
+    /// same call reads the same however it is written.
+    /// </summary>
+    public static string CallKey(AgentToolCall call)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(string.IsNullOrWhiteSpace(call.Arguments) ? "{}" : call.Arguments);
+
+            if (doc.RootElement.ValueKind == JsonValueKind.Object)
+                return call.FunctionName + "\n" + string.Join("\n", doc.RootElement.EnumerateObject()
+                    .OrderBy(p => p.Name, StringComparer.Ordinal)
+                    .Select(p => p.Name + "=" + Canonical(p.Value)));
+        }
+        catch (JsonException)
+        {
+        }
+        catch (InvalidOperationException)
+        {
+            // A string that does not read as text (a lone surrogate escape): the arguments as written.
+        }
+
+        return call.FunctionName + "\n" + call.Arguments;
+    }
+
+    /// <summary>A JSON value with the keys of every object in order, no whitespace and strings escaped one way.</summary>
+    private static string Canonical(JsonElement value) => value.ValueKind switch
+    {
+        JsonValueKind.Object => "{" + string.Join(",", value.EnumerateObject()
+            .OrderBy(p => p.Name, StringComparer.Ordinal)
+            .Select(p => JsonSerializer.Serialize(p.Name) + ":" + Canonical(p.Value))) + "}",
+        JsonValueKind.Array => "[" + string.Join(",", value.EnumerateArray().Select(Canonical)) + "]",
+        JsonValueKind.String => JsonSerializer.Serialize(value.GetString()),
+        _ => value.GetRawText()
+    };
+
+    /// <summary>
+    /// What a call that returned a non-retryable error is held by for the rest of the turn: a call to a
+    /// tool in <paramref name="tools"/> by the tool and its arguments (<see cref="CallKey"/>), so the same
+    /// call is not run again and one with other arguments is; a call to a tool that does not exist by
+    /// its name alone, since it is unknown whatever its arguments.
+    /// </summary>
+    public static string FatalKey(AgentToolCall call, IReadOnlyDictionary<string, ToolDefinition>? tools) =>
+        tools?.ContainsKey(call.FunctionName) == true ? CallKey(call) : call.FunctionName;
 
     /// <summary>
     /// Runs one call the model asked for: looks the tool up in <paramref name="tools"/>, parses its

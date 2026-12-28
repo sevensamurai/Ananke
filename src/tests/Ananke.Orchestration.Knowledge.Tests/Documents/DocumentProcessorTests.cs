@@ -1,3 +1,5 @@
+using Ananke.Abstractions.Agents;
+using Ananke.Orchestration.Knowledge.Catalog;
 using Ananke.Orchestration.Knowledge.Documents;
 using Ananke.Orchestration.Knowledge.Embeddings;
 using Shouldly;
@@ -344,6 +346,60 @@ public class DocumentProcessorTests
         store.Upserted.ShouldBeEmpty();
     }
 
+    [Test]
+    public async Task ProcessAsync_UpsertThrowsOnAReIndex_KeepsEveryChunkStoredBefore()
+    {
+        var embedder = new FailingEmbedder();
+        var store = new InMemoryKnowledgeStore(embedder);
+        await Processor(store, "one", "two", "three").ProcessAsync(EmptyStream(), ".md", "source-1");
+        await store.UpsertAsync([Unmarked("source-1:chunk:0")]);
+        var before = await store.ListAsync(new KnowledgeFilter { ["source"] = "source-1" });
+        embedder.Fail = true;
+
+        await Should.ThrowAsync<InvalidOperationException>(() =>
+            Processor(store, "one", "two, edited", "four").ProcessAsync(EmptyStream(), ".md", "source-1"));
+
+        var after = await store.ListAsync(new KnowledgeFilter { ["source"] = "source-1" });
+        after.Select(c => (c.Id, c.Text)).ShouldBe(before.Select(c => (c.Id, c.Text)), ignoreOrder: true);
+        after.Count.ShouldBe(4);
+    }
+
+    [Test]
+    public async Task ProcessAsync_EveryChunkChangedOnAReIndex_BuildsTheCatalogEntryFromTheNewChunks()
+    {
+        var model = new CountingModel();
+        var catalog = new InMemoryKnowledgeCatalog(new InMemoryEmbedder());
+        var store = new CatalogAwareKnowledgeStore(
+            new InMemoryKnowledgeStore(new InMemoryEmbedder()), catalog, new CatalogKeywordExtractor(model));
+        await Processor(store, "one", "two", "three").ProcessAsync(EmptyStream(), ".md", "source-1");
+
+        await Processor(store, "four", "five").ProcessAsync(EmptyStream(), ".md", "source-1");
+
+        var entry = (await catalog.GetAsync("source-1"))!;
+        entry.Summary.ShouldBe("summary 2");
+        entry.ChunkCount.ShouldBe(2);
+        model.Calls.ShouldBe(2);
+        model.LastText!.ShouldContain("four");
+        (await store.ListAsync(new KnowledgeFilter { ["source"] = "source-1" })).Select(c => c.Text).ShouldBe(["four", "five"], ignoreOrder: true);
+    }
+
+    [Test]
+    public async Task ProcessAsync_SomeChunksKeptOnAReIndex_KeepsTheCatalogSummaryAndCountsTheChunksLeft()
+    {
+        var model = new CountingModel();
+        var catalog = new InMemoryKnowledgeCatalog(new InMemoryEmbedder());
+        var store = new CatalogAwareKnowledgeStore(
+            new InMemoryKnowledgeStore(new InMemoryEmbedder()), catalog, new CatalogKeywordExtractor(model));
+        await Processor(store, "one", "two", "three").ProcessAsync(EmptyStream(), ".md", "source-1");
+
+        await Processor(store, "one", "four").ProcessAsync(EmptyStream(), ".md", "source-1");
+
+        var entry = (await catalog.GetAsync("source-1"))!;
+        entry.Summary.ShouldBe("summary 1");
+        entry.ChunkCount.ShouldBe(2);
+        model.Calls.ShouldBe(1);
+    }
+
     private static string Hash(string normalised) =>
         Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(normalised)))[..16];
 
@@ -494,6 +550,39 @@ public class DocumentProcessorTests
         {
             MetadataUpdates.Add(listed.Id);
             return inner.UpdateMetadataAsync(listed, metadata, ct);
+        }
+    }
+
+    /// <summary>An embedder that throws once <see cref="Fail"/> is set.</summary>
+    private sealed class FailingEmbedder : IEmbeddingModel
+    {
+        private readonly InMemoryEmbedder _inner = new();
+
+        public bool Fail { get; set; }
+
+        public Task<ReadOnlyMemory<float>> EmbedAsync(string text, CancellationToken ct = default) =>
+            Fail ? throw new InvalidOperationException("The embedder is down.") : _inner.EmbedAsync(text, ct);
+
+        public Task<IReadOnlyList<ReadOnlyMemory<float>>> EmbedBatchAsync(IReadOnlyList<string> texts, CancellationToken ct = default) =>
+            Fail ? throw new InvalidOperationException("The embedder is down.") : _inner.EmbedBatchAsync(texts, ct);
+    }
+
+    /// <summary>A model that answers each call with a numbered summary, and counts the calls.</summary>
+    private sealed class CountingModel : IAgentModel
+    {
+        public int Calls { get; private set; }
+
+        public string? LastText { get; private set; }
+
+        public Task<AgentResponse> GenerateAsync(
+            AgentRequest request, CancellationToken ct = default)
+        {
+            Calls++;
+            LastText = request.Messages[0].Content;
+            return Task.FromResult(new AgentResponse
+            {
+                Text = $$"""{"keywords":["k{{Calls}}"],"category":"c{{Calls}}","summary":"summary {{Calls}}"}""",
+            });
         }
     }
 

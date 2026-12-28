@@ -55,7 +55,8 @@ public class EntityScopedKnowledgeStoreAnyOfTests
     {
         await _mine.DeleteAsync(AcceptedOrProposed());
 
-        (await _shared.ListAsync(new KnowledgeFilter())).Select(c => c.Id).ShouldBe(["a-parked", "b-accepted"]);
+        (await _shared.ListAsync(new KnowledgeFilter())).Select(c => (c.Metadata["entity_id"], c.Metadata["status"]))
+            .ShouldBe([("org-a", "parked"), ("org-b", "accepted")]);
     }
 
     [Test]

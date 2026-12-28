@@ -8,12 +8,24 @@ usage: python3 -I fetch.py multihop <empty directory>        MultiHop-RAG, corpu
                                                              (claims CC BY 4.0, abstracts ODC-By 1.0)
        python3 -I fetch.py musique <empty directory>         MuSiQue-Ans and -Full dev sets, and MuSiQue's own
                                                              evaluate_v1.0.py with its metrics (CC BY 4.0)
+       python3 -I fetch.py frames <empty directory>          FRAMES (Apache 2.0): its questions file, the 50 questions
+                                                             of frames-sample.tsv and their Wikipedia articles as plain
+                                                             text (CC BY-SA), questions.txt beside them
        beir-nfcorpus and beir-fiqa are listed with the reason they are left out.
 """
+import ast
+import csv
 import hashlib
+import html.parser
+import io
 import json
 import os
+import random
+import re
 import sys
+import time
+import urllib.error
+import urllib.parse
 import urllib.request
 
 # Each source is one or more parts, each a Hugging Face repository at a revision and its files (name: SHA-256 or None);
@@ -98,6 +110,8 @@ def fetch(url, target, sha256):
 
 
 def main():
+    if len(sys.argv) == 3 and sys.argv[1] == "frames":
+        return frames(sys.argv[2])
     if len(sys.argv) != 3 or sys.argv[1] not in SOURCES:
         raise SystemExit(__doc__)
     source = SOURCES[sys.argv[1]]
@@ -131,6 +145,294 @@ def main():
     with open(os.path.join(directory, "manifest.json"), "w", encoding="utf-8") as out:
         json.dump(manifest, out, indent=2)
     print(json.dumps(sizes))
+
+
+# FRAMES: Google's questions, each written by people over 2 to 15 Wikipedia articles. The questions file is pinned at a
+# revision with its SHA-256; the 50 questions are drawn from it by FRAMES_RULE with FRAMES_SEED, and each article is
+# taken at its last revision before FRAMES_AS_OF (the day the questions were published), read by Wikipedia's API as
+# that revision's HTML and kept as plain text with its section headings. frames-sample.tsv, beside this script, lists
+# the draw with each article's revision and the SHA-256 of its text; once it is there, the same revisions are fetched
+# and a text that differs is reported, since an old revision is rendered with today's templates.
+FRAMES = {"repo": "datasets/google/frames-benchmark", "revision": "01448f9500f3a1d19d442c74b5c0f18b63bc7abc",
+          "file": "test.tsv", "sha256": "5a793c82a5fd400ffbed7cc1ccd25f5d2214246d8bf6d63a6c8eb82e4b73e92e",
+          "licence": "Apache 2.0 (questions); Wikipedia's text CC BY-SA 4.0, kept in .data only"}
+FRAMES_SEED = 329
+FRAMES_AS_OF = "2024-09-19T00:00:00Z"
+FRAMES_DIFFICULT = 40
+FRAMES_SIMPLE = 10
+FRAMES_RULE = ("questions naming neither Tabular nor Numerical reasoning; difficult: 4 or more articles, "
+               f"{FRAMES_DIFFICULT} drawn; simple: 2 articles and one reasoning type, {FRAMES_SIMPLE} drawn; "
+               f"random.Random({FRAMES_SEED}).sample over each group in row order, the difficult first; "
+               "each group listed in row order")
+FRAMES_SAMPLE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "frames-sample.tsv")
+FRAMES_COLUMNS = ["group", "row", "link", "title", "revision", "timestamp", "sha256"]
+WIKIPEDIA_API = "https://en.wikipedia.org/w/api.php"
+# A generic client name: no name, address or other personal detail goes in a request.
+USER_AGENT = "ananke-knowledge-bench/1.0 (benchmark data fetch)"
+
+
+def frames_draw(rows):
+    """The rule: FRAMES_DIFFICULT and FRAMES_SIMPLE questions drawn with FRAMES_SEED, as (group, row) in each group's row order."""
+    kept = [r for r in rows if "Tabular" not in r["reasoning_types"] and "Numerical" not in r["reasoning_types"]]
+    difficult = [r for r in kept if len(r["links"]) >= 4]
+    simple = [r for r in kept if len(r["links"]) == 2 and "|" not in r["reasoning_types"]]
+    rng = random.Random(FRAMES_SEED)
+    drawn = [("difficult", r) for r in sorted(rng.sample(difficult, FRAMES_DIFFICULT), key=lambda r: r["row"])]
+    drawn += [("simple", r) for r in sorted(rng.sample(simple, FRAMES_SIMPLE), key=lambda r: r["row"])]
+    return drawn
+
+
+def frames_rows(text):
+    """The questions file's rows: row number, prompt, answer, reasoning types and links, whitespace made single spaces."""
+    rows = []
+    for line in csv.DictReader(io.StringIO(text), delimiter="\t"):
+        links = ast.literal_eval(line["wiki_links"])
+        rows.append({"row": int(line[""]), "prompt": " ".join(line["Prompt"].split()), "answer": " ".join(line["Answer"].split()),
+                     "reasoning_types": " ".join(line["reasoning_types"].split()), "links": [str(link) for link in links]})
+    return rows
+
+
+def wikipedia_title(link):
+    """The article a FRAMES link names: its /wiki/ path, or the title or search of an index.php address."""
+    parts = urllib.parse.urlsplit(link if "://" in link else "https://" + link)
+    if parts.hostname not in ("en.wikipedia.org", "en.m.wikipedia.org"):
+        raise RuntimeError(f"{link} is not an English Wikipedia address")
+    query = urllib.parse.parse_qs(parts.query)
+    if parts.path.startswith("/wiki/"):
+        title = urllib.parse.unquote(parts.path[len("/wiki/"):])
+    elif "title" in query and not query["title"][0].startswith("Special:"):
+        title = query["title"][0]
+    elif "search" in query:
+        title = query["search"][0]
+    else:
+        raise RuntimeError(f"{link} names no article")
+    return " ".join(title.replace("_", " ").split())
+
+
+def article_file(title):
+    """An article's file name under articles/: its title, a character no file name should hold replaced by _."""
+    return re.sub(r"[^\w .,()'&+!-]", "_", title).strip(". ") + ".txt"
+
+
+def api(params):
+    """One call to Wikipedia's API, its JSON, a second apart; tried up to six times, waiting as a 429 asks (else 10 s,
+    doubling), and refused past MAX_BYTES."""
+    url = WIKIPEDIA_API + "?" + urllib.parse.urlencode({**params, "format": "json", "formatversion": "2"})
+    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    for attempt in range(6):
+        try:
+            time.sleep(1)
+            with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
+                body = response.read(MAX_BYTES + 1)
+            if len(body) > MAX_BYTES:
+                raise RuntimeError(f"{url} is over {MAX_BYTES} bytes")
+            reply = json.loads(body)
+            if "error" in reply:
+                raise RuntimeError(f"{url}: {reply['error'].get('info', reply['error'])}")
+            return reply
+        except (OSError, json.JSONDecodeError) as e:
+            if attempt == 5:
+                raise
+            after = e.headers.get("Retry-After") if isinstance(e, urllib.error.HTTPError) else None
+            time.sleep(int(after) if after and after.isdigit() else 10 * 2 ** attempt)
+
+
+def revision_as_of(title):
+    """The article's title after redirects, and its last revision before FRAMES_AS_OF: (title, revision, timestamp)."""
+    reply = api({"action": "query", "redirects": "1", "titles": title, "prop": "revisions", "rvprop": "ids|timestamp",
+                 "rvlimit": "1", "rvdir": "older", "rvstart": FRAMES_AS_OF})
+    page = reply["query"]["pages"][0]
+    if page.get("missing") or not page.get("revisions"):
+        raise RuntimeError(f"{title}: no revision before {FRAMES_AS_OF}")
+    return page["title"], page["revisions"][0]["revid"], page["revisions"][0]["timestamp"]
+
+
+class PlainText(html.parser.HTMLParser):
+    """A revision's HTML as plain text: headings as == Heading == lines, a list item as "- ", a table row's cells
+    joined by " | "; references, edit links, navigation boxes, images and notices left out."""
+
+    SKIP_TAGS = {"style", "script", "figure", "noscript"}
+    SKIP_CLASSES = {"reference", "mw-editsection", "navbox", "navbox-styles", "reflist", "references", "mw-references-wrap",
+                    "metadata", "ambox", "noprint", "hatnote", "shortdescription", "thumb", "mw-empty-elt", "sistersitebox",
+                    "portalbox", "side-box", "sidebar", "printfooter", "catlinks", "mw-cite-backlink", "toc",
+                    "mwe-math-mathml-inline", "mwe-math-mathml-display", "mw-ref"}
+    VOID = {"br", "img", "hr", "meta", "link", "input", "wbr", "area", "base", "col", "source", "track", "embed"}
+    BLOCKS = {"p", "div", "ul", "ol", "dl", "dd", "dt", "table", "caption", "blockquote", "pre", "tr"}
+    HEADINGS = {"h2": 2, "h3": 3, "h4": 4, "h5": 5, "h6": 6}
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.stack = []
+        self.sections = [[1, "", []]]
+        self.heading = None
+        self.cells = 0
+
+    def skipping(self):
+        return bool(self.stack) and self.stack[-1][1]
+
+    def emit(self, text):
+        (self.heading if self.heading is not None else self.sections[-1][2]).append(text)
+
+    def handle_starttag(self, tag, attrs):
+        if tag in self.VOID:
+            if tag == "br" and not self.skipping():
+                self.emit(self.break_(tag))
+            return
+        classes = set((dict(attrs).get("class") or "").split())
+        skip = self.skipping() or tag in self.SKIP_TAGS or bool(classes & self.SKIP_CLASSES)
+        self.stack.append((tag, skip))
+        if skip:
+            return
+        if tag in self.HEADINGS:
+            self.heading = []
+        elif tag == "tr":
+            self.emit("\n")
+            self.cells = 0
+        elif tag in self.BLOCKS or tag == "li":
+            self.emit(self.break_(tag))
+        elif tag in ("td", "th"):
+            if self.cells:
+                self.emit(" | ")
+            self.cells += 1
+
+    def handle_endtag(self, tag):
+        if not any(open_tag == tag for open_tag, _ in self.stack):
+            return
+        while self.stack:
+            open_tag, skip = self.stack.pop()
+            if open_tag == tag:
+                break
+        if skip:
+            return
+        if tag in self.HEADINGS and self.heading is not None:
+            self.sections.append([self.HEADINGS[tag], " ".join("".join(self.heading).split()), []])
+            self.heading = None
+        elif tag in self.BLOCKS:
+            self.emit("\n" if tag == "tr" else self.break_(tag))
+
+    def break_(self, tag):
+        """A block's break: a new line, or a space inside a table's cell, so that a row stays one line."""
+        if any(open_tag in ("td", "th") for open_tag, _ in self.stack):
+            return " - " if tag == "li" else " "
+        return "\n- " if tag == "li" else "\n"
+
+    def handle_data(self, data):
+        # A line break in the HTML's text is a space: lines come from the tags.
+        if not self.skipping():
+            self.emit(data.replace("\n", " "))
+
+
+# Sections of links and sources, with the sections under them, left out of an article's text.
+DROPPED_SECTIONS = {"references", "notes", "external links", "further reading", "see also", "citations", "sources",
+                    "footnotes", "notes and references", "references and notes", "bibliography and references"}
+
+
+def plain_text(page_html):
+    """An article's HTML as plain text, the sections of DROPPED_SECTIONS left out."""
+    parser = PlainText()
+    parser.feed(page_html)
+    parser.close()
+    out, dropping = [], None
+    for level, heading, parts in parser.sections:
+        if dropping is not None and level > dropping:
+            continue
+        dropping = level if heading.lower() in DROPPED_SECTIONS else None
+        if dropping is not None:
+            continue
+        if heading:
+            out.append(f"\n{'=' * level} {heading} {'=' * level}\n")
+        out.append("".join(parts))
+    lines = [" ".join(line.replace("\u200b", "").split()) for line in "".join(out).split("\n")]
+    text = "\n".join(lines)
+    return re.sub(r"\n{3,}", "\n\n", text).strip() + "\n"
+
+
+def article_text(title, revision, timestamp, body):
+    """An article's file: its title, link, revision and date, a blank line, then its text."""
+    link = "https://en.wikipedia.org/wiki/" + urllib.parse.quote(title.replace(" ", "_"))
+    return f"title: {title}\nlink: {link}\nrevision: {revision}\ndate: {timestamp}\n\n{body}"
+
+
+def questions_text(drawn, files):
+    """questions.txt: each question with its group, FRAMES row, prompt, answer, reasoning types and article files."""
+    blocks = []
+    for n, (group, row) in enumerate(drawn, 1):
+        lines = [f"question: {n}", f"group: {group}", f"row: {row['row']}", f"prompt: {row['prompt']}",
+                 f"answer: {row['answer']}", f"reasoning types: {row['reasoning_types']}"]
+        lines += [f"article: {name}" for name in dict.fromkeys(files[(row['row'], link)] for link in row["links"])]
+        blocks.append("\n".join(lines))
+    return "\n\n".join(blocks) + "\n"
+
+
+def read_sample(path):
+    """frames-sample.tsv: (group, row, link) -> its line, the comment lines aside."""
+    with open(path, encoding="utf-8") as f:
+        lines = [line for line in f if not line.startswith("#")]
+    return {(r["group"], int(r["row"]), r["link"]): r for r in csv.DictReader(lines, delimiter="\t")}
+
+
+def frames(target):
+    directory = os.path.abspath(target)
+    os.makedirs(directory, exist_ok=True)
+    if os.listdir(directory):
+        raise SystemExit(f"{directory} is not empty")
+    tsv = os.path.join(directory, FRAMES["file"])
+    fetch(f"https://huggingface.co/{FRAMES['repo']}/resolve/{FRAMES['revision']}/{FRAMES['file']}", tsv, FRAMES["sha256"])
+    with open(tsv, encoding="utf-8") as f:
+        drawn = frames_draw(frames_rows(f.read()))
+    committed = read_sample(FRAMES_SAMPLE) if os.path.exists(FRAMES_SAMPLE) else None
+    wanted = {(group, row["row"], link) for group, row in drawn for link in row["links"]}
+    if committed is not None and set(committed) != wanted:
+        raise SystemExit(f"{FRAMES_SAMPLE} does not list the questions and links the rule draws")
+    os.makedirs(os.path.join(directory, "articles"))
+    files, lines, fetched, differing = {}, [], {}, []
+    for group, row in drawn:
+        for link in row["links"]:
+            if committed is not None:
+                line = committed[(group, row["row"], link)]
+                key = int(line["revision"])
+            else:
+                title, revision, timestamp = revision_as_of(wikipedia_title(link))
+                key = revision
+            if key not in fetched:
+                if committed is not None:
+                    title, revision, timestamp = line["title"], int(line["revision"]), line["timestamp"]
+                page = api({"action": "parse", "oldid": str(revision), "prop": "text", "disableeditsection": "1",
+                            "disablelimitreport": "1", "disabletoc": "1"})
+                text = article_text(title, revision, timestamp, plain_text(page["parse"]["text"]))
+                name = article_file(title)
+                if any(other[0] == name for other in fetched.values()):
+                    raise RuntimeError(f"two articles would be written as {name}")
+                with open(os.path.join(directory, "articles", name), "w", encoding="utf-8") as out:
+                    out.write(text)
+                sha256 = hashlib.sha256(text.encode("utf-8")).hexdigest()
+                fetched[key] = (name, title, revision, timestamp, sha256)
+                print(f"{len(fetched)}: {title} ({revision}, {len(text):,} characters)", flush=True)
+            name, title, revision, timestamp, sha256 = fetched[key]
+            files[(row["row"], link)] = name
+            if committed is not None and committed[(group, row["row"], link)]["sha256"] != sha256:
+                differing.append(name)
+            lines.append({"group": group, "row": row["row"], "link": link, "title": title, "revision": revision,
+                          "timestamp": timestamp, "sha256": sha256})
+    with open(os.path.join(directory, "questions.txt"), "w", encoding="utf-8") as out:
+        out.write(questions_text(drawn, files))
+    sample = os.path.join(directory, "frames-sample.tsv")
+    with open(sample, "w", encoding="utf-8", newline="") as out:
+        out.write(f"# FRAMES {FRAMES['repo']} at {FRAMES['revision']}; {FRAMES_RULE}\n")
+        out.write(f"# Each article at its last revision before {FRAMES_AS_OF}; sha256 is that of its text file.\n")
+        writer = csv.DictWriter(out, FRAMES_COLUMNS, delimiter="\t", lineterminator="\n")
+        writer.writeheader()
+        writer.writerows(lines)
+    manifest = {"source": FRAMES["repo"], "revision": FRAMES["revision"], "licence": FRAMES["licence"], "rule": FRAMES_RULE,
+                "as_of": FRAMES_AS_OF, "questions": len(drawn), "articles": len(fetched),
+                "texts_differing_from_frames_sample": sorted(set(differing))}
+    with open(os.path.join(directory, "manifest.json"), "w", encoding="utf-8") as out:
+        json.dump(manifest, out, indent=2)
+    if committed is None:
+        print(f"No {FRAMES_SAMPLE}: the draw and its revisions are in {sample}, to be committed beside this script")
+    elif differing:
+        print(f"{len(set(differing))} texts differ from {FRAMES_SAMPLE}'s: listed in manifest.json")
+    print(json.dumps({"questions": len(drawn), "articles": len(fetched)}))
 
 
 if __name__ == "__main__":

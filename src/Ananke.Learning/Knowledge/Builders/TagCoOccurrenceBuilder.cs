@@ -66,7 +66,7 @@ public sealed class TagCoOccurrenceBuilder(IEmpiricalMemory memory, TimeProvider
             Properties = new Dictionary<string, string>
             {
                 ["source"] = entry.Source,
-                ["kind"] = entry.Kind.ToString().ToLowerInvariant(),
+                ["entryKind"] = entry.Kind.ToString().ToLowerInvariant(),
             },
         }, ct).ConfigureAwait(false);
 

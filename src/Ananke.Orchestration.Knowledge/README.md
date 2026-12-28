@@ -118,6 +118,30 @@ and returns each target newest first, with its date and what supersedes it from 
 from the target's own chunks. No model call.
 `KnowledgeCatalogTools.CreateLinks(reader)` (in `Ananke.Orchestration`) exposes it as the `list_linked_documents` tool.
 
+### A document's entities
+
+```csharp
+#pragma warning disable ANNKEEXP004
+var index = new EntityIndex(knowledgeGraph);  // any IKnowledgeGraph: InMemoryKnowledgeGraph, Memgraph
+var processor = new DocumentProcessor(http, extractors, chunker, store)
+{
+    Entities = new DocumentEntityOptions(new ModelEntityReader(model), index),
+};
+
+await processor.ProcessAsync(stream, ".md", sourceId: "plans/oauth.md");
+await index.MergeAliasesAsync(model);  // the alias pass is the caller's, after ingestion
+var passages = await index.PassagesOfAsync("Nanjing");
+```
+
+Off unless `DocumentProcessor.Entities` is set; unset, ingestion makes no model call. Set, once a document's chunks are
+stored, those the index does not hold as read (`EntityIndex.IsReadAsync`) are read into entities, all of the
+document's in one `IEntityReader.ReadPassagesAsync` (`ModelEntityReader` reads them in windows of whole chunks), each
+with the document's `title` metadata (else its source id) and its text without the header line, and added to the
+index as `mentions` edges from `doc:{chunk id}`. A chunk's id comes from its text, so processing an unchanged document
+again makes no model call, and a changed one reads only its new chunks; a chunk whose read failed is read again the
+next time. The entities of chunks no longer stored stay on the graph: nothing is removed from it yet. The API is
+experimental (`ANNKEEXP004`).
+
 ### Cross-document linking
 
 ```csharp
@@ -134,7 +158,9 @@ services.AddKnowledgeLinking(options =>
 `LinkedKnowledgeStore` adds a linked chunk only when the search's filter matches it, and reads it through the inner
 store's listing when the inner store lists (`IListableKnowledgeStore`), so the query is embedded once per search. It
 lists through its inner store too. Its `DeleteAsync` removes the links of the chunks it deletes before the chunks:
-the ids a filter names, and, when the inner store lists, every chunk the filter matches.
+the ids a filter names, and, when the inner store lists, every chunk the filter matches. With an
+`EntityScopedKnowledgeStore`, put the `LinkedKnowledgeStore` over the scoped store, not under it: its graph holds the
+ids the scoped store gives back, without the entity.
 
 ## Key types
 
@@ -154,6 +180,10 @@ the ids a filter names, and, when the inner store lists, every chunk the filter 
 | `LinkedDocumentReader` | Class | Lists the documents a document links to, from the stored links |
 | `DocumentLinkExtractor` | Class | Discovers semantic links between documents via LLM |
 | `LinkedKnowledgeStore` | Class | Decorator — expands search results through document link graph |
+| `IEntityReader` | Interface | Reads passages, or a question, into the people, organisations, works, places and dates they name (experimental) |
+| `ModelEntityReader` | Class | `IEntityReader` with a model: passages read in calls of whole passages, each entity's quote checked against its passage |
+| `DocumentEntityOptions` | Record | How `DocumentProcessor` reads a document's chunks into entities as it stores them (experimental) |
+| `EntityIndex` | Class | Keeps passages' entities on an `IKnowledgeGraph` as `mentions` edges, looks them up both ways, and merges names of one thing with a model (`MergeAliasesAsync`) (experimental) |
 | `KnowledgeBase` | Class | Combines a store, catalog entry, and description into a named unit |
 | `InMemoryEmbedder` | Class | Deterministic character-hash embedder for testing |
 

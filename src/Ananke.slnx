@@ -38,6 +38,7 @@
 
   <Folder Name="/benchmarks/">
     <Project Path="benchmarks/knowledge/Knowledge.Bench.csproj" />
+    <Project Path="benchmarks/knowledge-demo/Knowledge.Demo.csproj" />
   </Folder>
 
 

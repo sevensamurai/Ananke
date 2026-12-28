@@ -18,6 +18,25 @@ public class MusiqueTests
     }
 
     [Test]
+    public void SampleIds_SpikeSampleFile_Holds40DistinctIdsOfTheSample()
+    {
+        var ids = Musique.SampleIds(Musique.SpikeSampleFile);
+
+        ids.Count.ShouldBe(40);
+        ids.Distinct(StringComparer.Ordinal).Count().ShouldBe(40);
+        ids.ShouldBeSubsetOf(Musique.SampleIds());
+    }
+
+    [Test]
+    public void RestIds_HarnessFiles_HoldTheOther260OfTheSample()
+    {
+        var ids = MusiqueSpike.RestIds();
+
+        ids.Count.ShouldBe(260);
+        ids.Intersect(Musique.SampleIds(Musique.SpikeSampleFile)).ShouldBeEmpty();
+    }
+
+    [Test]
     public void Key_SameTitleAndText_IsTheSameWhateverTheIdx() =>
         Musique.Key(Paragraph(0, "Riga", "A city.")).ShouldBe(Musique.Key(Paragraph(7, "Riga", "A city.", supporting: true)));
 

@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using Ananke.Orchestration.Knowledge.Entities;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -124,6 +125,20 @@ public sealed class DocumentProcessor
     /// </summary>
     [Experimental(ExperimentalApis.KnowledgeBase, Message = ExperimentalApis.KnowledgeBaseMessage, UrlFormat = ExperimentalApis.UrlFormat)]
     public Func<string, string>? CleanText { get; init; }
+
+    /// <summary>
+    /// How each document's chunks are read into entities, if at all. When set, once a document's chunks are stored,
+    /// those the entity index does not hold as read (<see cref="EntityIndex.IsReadAsync"/>) are read, each with the
+    /// document's title (its <c>title</c> metadata, else its source id) and its text without the header line, and added
+    /// to the index, after the chunks and records are stored; a chunk whose read failed is read again the next time the
+    /// document is processed, and an exception from the reader (a spent limit, a cancellation) leaves all of the
+    /// document's unread chunks to be read then. A chunk's id
+    /// comes from its text, so a document processed again unchanged is read no more. Entities of chunks no longer in the
+    /// document stay on the graph, and no alias pass is run (<see cref="EntityIndex.MergeAliasesAsync"/>). Unset, no
+    /// chunk is read.
+    /// </summary>
+    [Experimental(ExperimentalApis.KnowledgeBase, Message = ExperimentalApis.KnowledgeBaseMessage, UrlFormat = ExperimentalApis.UrlFormat)]
+    public DocumentEntityOptions? Entities { get; init; }
 
     /// <summary>
     /// Fetches the document from <paramref name="uri"/>, extracts text, chunks, embeds,
@@ -311,9 +326,13 @@ public sealed class DocumentProcessor
         var records = Records is null ? (Stored: 0, Refused: 0) : await Records.ExtractAsync(sourceId, extracted, headerFields, ct);
 #pragma warning restore ANNKEEXP004
 
+        // 8. Entities, when the host asked for them: of the chunks stored and not read before. Last, so an exception
+        // from the reader's model leaves the chunks and records stored.
+        var (entitiesRead, entitiesFailed) = await ReadEntitiesAsync(sourceId, extracted, chunks, ids, ct);
+
         _logger.LogInformation(
-            "Processed '{SourceId}': {SectionCount} sections, {ChunkCount} chunks stored ({WrittenCount} written), {RecordCount} records stored, {RecordsRefused} refused",
-            sourceId, extracted.Sections.Count, documents.Count, written, records.Stored, records.Refused);
+            "Processed '{SourceId}': {SectionCount} sections, {ChunkCount} chunks stored ({WrittenCount} written), {EntitiesRead} read into entities ({EntitiesFailed} failed), {RecordCount} records stored, {RecordsRefused} refused",
+            sourceId, extracted.Sections.Count, documents.Count, written, entitiesRead, entitiesFailed, records.Stored, records.Refused);
 
         return new ProcessingResult(
             Sections: extracted.Sections.Count,
@@ -323,6 +342,34 @@ public sealed class DocumentProcessor
             Records: records.Stored,
             RecordsRefused: records.Refused);
     }
+
+    /// <summary>
+    /// Reads the chunks <see cref="Entities"/>' index does not hold as read into entities and adds them to it; returns
+    /// how many were read and how many of those failed. Nothing when <see cref="Entities"/> isn't set.
+    /// </summary>
+#pragma warning disable ANNKEEXP004 // Entities is experimental; reading it here is the processor's own business.
+    private async Task<(int Read, int Failed)> ReadEntitiesAsync(
+        string sourceId, ExtractedDocument extracted, IReadOnlyList<DocumentChunk> chunks, IReadOnlyList<string> ids, CancellationToken ct)
+    {
+        if (Entities is not { } entities)
+            return (0, 0);
+
+        var title = extracted.Metadata?.GetValueOrDefault("title") is { Length: > 0 } t ? t : sourceId;
+        var unread = new List<EntityPassage>();
+        for (var i = 0; i < chunks.Count; i++)
+        {
+            if (!await entities.Index.IsReadAsync(ids[i], ct).ConfigureAwait(false))
+                unread.Add(new EntityPassage(ids[i], sourceId, title, chunks[i].Text));
+        }
+        if (unread.Count == 0)
+            return (0, 0);
+
+        var read = await entities.Reader.ReadPassagesAsync(unread, ct).ConfigureAwait(false);
+        foreach (var passage in read)
+            await entities.Index.AddAsync(passage, ct).ConfigureAwait(false);
+        return (unread.Count, read.Count(p => p.Error is not null));
+    }
+#pragma warning restore ANNKEEXP004
 
     /// <summary>
     /// Each chunk's id, <c>{source}:chunk:{hash}</c>: the first 16 hex digits of the SHA-256 of its text
@@ -384,8 +431,10 @@ public sealed class DocumentProcessor
     /// (those carrying <see cref="DocumentHeaderOptions.DocumentChunkKey"/>), and returns how many were written. On a
     /// store that lists, a chunk stored with the same id and text is not written again: only its metadata is updated,
     /// when what the processor writes changed, keeping keys something else gave it; one whose text changed is written
-    /// with those keys too; the source's chunks no longer in the document are deleted. On a store that can't list, the
-    /// source's chunks are deleted and every document written. Anything else stored under the source stays.
+    /// with those keys too; the source's chunks no longer in the document are deleted once those are written, so a write
+    /// that throws leaves every chunk stored before it, and a store with a size limit needs room for both for the
+    /// length of the write. On a store that can't list, the source's chunks are deleted and
+    /// every document written. Anything else stored under the source stays.
     /// </summary>
 #pragma warning disable ANNKEEXP004 // the marker key, AnyOf and listing are experimental; using them is the processor's own business.
     private async Task<int> WriteAsync(string sourceId, IReadOnlyList<KnowledgeDocument> documents, CancellationToken ct)
@@ -399,16 +448,10 @@ public sealed class DocumentProcessor
         }
 
         var ids = documents.Select(d => d.Id).ToHashSet(StringComparer.Ordinal);
-        if (stored.Where(c => !ids.Contains(c.Id)).Select(c => c.Id).ToList() is { Count: > 0 } gone)
-        {
-            var filter = own.Copy();
-            filter.AnyOf["id"] = gone;
-            await _store.DeleteAsync(filter, ct).ConfigureAwait(false);
-        }
-        await DeleteUnmarkedAsync(sourceId, ct).ConfigureAwait(false);
-
+        var gone = stored.Where(c => !ids.Contains(c.Id)).Select(c => c.Id).ToList();
         var byId = stored.ToDictionary(c => c.Id, StringComparer.Ordinal);
         var changed = new List<KnowledgeDocument>();
+        var updates = new List<(KnowledgeChunk Stored, Dictionary<string, string> Metadata)>();
         foreach (var document in documents)
         {
             if (!byId.TryGetValue(document.Id, out var old))
@@ -421,11 +464,32 @@ public sealed class DocumentProcessor
             if (old.Text != document.Text)
                 changed.Add(document with { Metadata = metadata });
             else if (metadata.Count != old.Metadata.Count || metadata.Any(m => old.Metadata.GetValueOrDefault(m.Key) != m.Value))
-                await ((IListableKnowledgeStore)_store).UpdateMetadataAsync(old, metadata, ct).ConfigureAwait(false);
+                updates.Add((old, metadata));
         }
 
         if (changed.Count > 0)
-            await _store.UpsertAsync(changed, ct).ConfigureAwait(false);
+        {
+            Catalog.CatalogAwareKnowledgeStore.Deleting.Value = gone.ToHashSet(StringComparer.Ordinal);
+            try
+            {
+                await _store.UpsertAsync(changed, ct).ConfigureAwait(false);
+            }
+            finally
+            {
+                Catalog.CatalogAwareKnowledgeStore.Deleting.Value = null;
+            }
+        }
+
+        if (gone.Count > 0)
+        {
+            var filter = own.Copy();
+            filter.AnyOf["id"] = gone;
+            await _store.DeleteAsync(filter, ct).ConfigureAwait(false);
+        }
+        await DeleteUnmarkedAsync(sourceId, ct).ConfigureAwait(false);
+
+        foreach (var (old, metadata) in updates)
+            await ((IListableKnowledgeStore)_store).UpdateMetadataAsync(old, metadata, ct).ConfigureAwait(false);
         return changed.Count;
     }
 

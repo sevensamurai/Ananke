@@ -23,7 +23,17 @@ public sealed record GraphEdge
     /// <summary>Wall-clock time when the edge was first observed or inferred.</summary>
     public DateTimeOffset ObservedAt { get; init; } = DateTimeOffset.UtcNow;
 
-    /// <summary>Optional key/value metadata attached to this edge.</summary>
+    /// <summary>
+    /// Optional key/value metadata attached to this edge. A key in <see cref="ReservedPropertyNames"/> is refused on
+    /// upsert with an <see cref="ArgumentException"/>.
+    /// </summary>
     public IReadOnlyDictionary<string, string> Properties { get; init; }
         = new Dictionary<string, string>();
+
+    /// <summary>
+    /// Property names a graph stores the edge's own fields under (<c>weight</c>, <c>provenance</c>,
+    /// <c>observedAt</c>), compared ordinally, so none of them can be a key of <see cref="Properties"/>.
+    /// </summary>
+    public static IReadOnlySet<string> ReservedPropertyNames { get; } =
+        new HashSet<string>(StringComparer.Ordinal) { "weight", "provenance", "observedAt" };
 }

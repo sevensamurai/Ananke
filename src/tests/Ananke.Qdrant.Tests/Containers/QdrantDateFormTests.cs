@@ -80,7 +80,12 @@ public class QdrantDateFormTests
         QdrantServer.Require();
         var scrolls = new ScrollRecorder();
         using var channel = GrpcChannel.ForAddress(QdrantServer.Address!);
-        using var client = new QdrantClient(new QdrantGrpcClient(channel.Intercept(scrolls)));
+        var invoker = channel.Intercept(scrolls).Intercept(m =>
+        {
+            m.Add("api-key", QdrantServer.ApiKey);
+            return m;
+        });
+        using var client = new QdrantClient(new QdrantGrpcClient(invoker));
         var store = new QdrantKnowledgeStore(client, new InMemoryEmbedder(), QdrantServer.NewCollection("space-dates"), vectorSize: 64);
         var first = new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc);
         await store.UpsertAsync([.. Enumerable.Range(0, 3000).Select(i => new KnowledgeDocument

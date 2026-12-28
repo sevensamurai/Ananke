@@ -3,6 +3,7 @@
   <!-- The knowledge benchmarks' own scoring, checked on hand-made sets. -->
   <PropertyGroup>
     <IsTestProject>true</IsTestProject>
+    <NoWarn>$(NoWarn);ANNKEEXP004</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>
@@ -18,6 +19,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\benchmarks\knowledge\Knowledge.Bench.csproj" />
+    <ProjectReference Include="..\..\benchmarks\knowledge-demo\Knowledge.Demo.csproj" />
   </ItemGroup>
 
   <ItemGroup>

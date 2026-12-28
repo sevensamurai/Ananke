@@ -96,7 +96,7 @@ services.AddWorkflowOrchestration(o => o
 
 ## Package boundaries
 
-`Ananke.Orchestration` depends on `Ananke.Orchestration.Knowledge`, but the knowledge package remains independently consumable. This package also includes bridge types that expose knowledge stores and catalogs as agent-callable tools.
+`Ananke.Orchestration` depends on `Ananke.Orchestration.Knowledge`, but the knowledge package remains independently consumable. This package also includes bridge types that expose knowledge stores and catalogs as agent-callable tools. It also holds `EntitySearch` (experimental): a store's search of a question, then, up to a number of steps, a model picks an entity of the passages found or of the question from an `EntityIndex` and the passages that hold it are added after the store's results; every model call spends from the `SpendingLimit` the caller gives.
 
 For compatibility, several agent and knowledge types are type-forwarded so existing consumers that referenced them through `Ananke.Orchestration` continue to resolve after package extraction.
 

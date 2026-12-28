@@ -13,6 +13,13 @@ internal static class ExperimentalApis
     public const string RequestFieldsMessage =
         "Fields of an endpoint's own are written through System.ClientModel's JsonPatch, marked SCME0001, which may change with the SDK. Suppress ANNKEEXP003 to use them.";
 
+    /// <summary><c>IListableKnowledgeGraph</c>: a knowledge graph that lists its nodes.</summary>
+    public const string GraphListing = "ANNKEEXP005";
+
+    /// <summary>What a consumer of it is told when the diagnostic fires.</summary>
+    public const string GraphListingMessage =
+        "Listing a knowledge graph's nodes may change in any release before 1.0. Suppress ANNKEEXP005 to use it.";
+
     /// <summary>Where each id is documented.</summary>
     public const string UrlFormat =
         "https://github.com/sevensamurai/Ananke/blob/main/docs/reference/experimental-apis.md";

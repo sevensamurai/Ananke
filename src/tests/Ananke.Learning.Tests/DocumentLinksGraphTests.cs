@@ -28,6 +28,6 @@ public class DocumentLinksGraphTests
         await new DocumentStructureBuilder().AddDocumentAsync(graph, chunk);
 
         var edges = await graph.NeighborsAsync("doc:plan.md:chunk:0");
-        edges.ShouldContain(e => e.ToId == "entity:card:ZEN-6" && e.Relation == "mentions" && e.Provenance == EdgeProvenance.Extracted);
+        edges.ShouldContain(e => e.ToId == "entity:card:ZEN-6" && e.Relation == "MENTIONS" && e.Provenance == EdgeProvenance.Extracted);
     }
 }

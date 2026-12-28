@@ -14,16 +14,23 @@
     <ProjectReference Include="..\..\Ananke.Orchestration.Knowledge\Ananke.Orchestration.Knowledge.csproj" />
     <ProjectReference Include="..\..\Ananke.Documents\Ananke.Documents.csproj" />
     <ProjectReference Include="..\..\Ananke.Orchestration.OpenAI\Ananke.Orchestration.OpenAI.csproj" />
+    <ProjectReference Include="..\..\Ananke.Orchestration.Anthropic\Ananke.Orchestration.Anthropic.csproj" />
     <ProjectReference Include="..\..\Ananke.Embeddings.Onnx\Ananke.Embeddings.Onnx.csproj" />
     <ProjectReference Include="..\..\Ananke.Postgres\Ananke.Postgres.csproj" />
   </ItemGroup>
 
   <ItemGroup>
     <None Include="musique-sample.txt" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="musique-spike-sample.txt" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="frames-facts.txt" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="frames-walks.txt" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="musique-lanes-sample.txt" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="musique-entity-spike-selection.jsonl" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>
     <InternalsVisibleTo Include="Knowledge.Bench.Tests" />
+    <InternalsVisibleTo Include="Knowledge.Demo" />
   </ItemGroup>
 
 </Project>

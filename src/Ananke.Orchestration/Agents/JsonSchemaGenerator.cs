@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 
 namespace Ananke.Orchestration.Agents;
 
@@ -14,6 +15,15 @@ public static class JsonSchemaGenerator
     /// cannot: that annotation lives on the property, not on the type.
     /// </summary>
     private static readonly NullabilityInfoContext Nullability = new();
+
+    /// <summary>
+    /// The enum converter a reply is read with, for a property's converter that leaves its value to the serializer.
+    /// </summary>
+    private static readonly JsonSerializerOptions PropertyJson = new()
+    {
+        Converters = { new SchemaEnumConverter() },
+        TypeInfoResolver = new DefaultJsonTypeInfoResolver()
+    };
 
     public static string Generate<T>() =>
         JsonSerializer.Serialize(GenerateForType(typeof(T)));
@@ -29,7 +39,7 @@ public static class JsonSchemaGenerator
         var properties = new Dictionary<string, object>();
         var required = new List<string>();
 
-        foreach (var prop in type.GetProperties().Where(p => p.CanRead))
+        foreach (var prop in type.GetProperties(BindingFlags.Public | BindingFlags.Instance).Where(p => p.CanRead))
         {
             if (prop.GetCustomAttribute<JsonIgnoreAttribute>() is not null)
                 continue;
@@ -64,12 +74,18 @@ public static class JsonSchemaGenerator
     /// </remarks>
     private static Dictionary<string, object> Described(PropertyInfo prop, int depth)
     {
-        var schema = GetPropertySchema(prop.PropertyType, depth);
+        var underlying = Nullable.GetUnderlyingType(prop.PropertyType);
+        var actual = underlying ?? prop.PropertyType;
+
+        // The serializer reads a property through its own converter before its type's.
+        var schema = actual.IsEnum && prop.GetCustomAttribute<JsonConverterAttribute>(inherit: false) is { } declared
+            ? EnumSchema(actual, underlying is not null, WrittenByPropertyConverter(declared, prop.PropertyType, actual))
+            : GetPropertySchema(prop.PropertyType, depth);
 
         // A reference type's ? is an annotation on the property, so it is read here rather than in
         // GetPropertySchema, which sees only the type — as a dictionary's values and an array's
         // elements do.
-        if (Nullable.GetUnderlyingType(prop.PropertyType) is null
+        if (underlying is null
             && !prop.PropertyType.IsValueType
             && Nullability.Create(prop).ReadState is NullabilityState.Nullable
             && schema.TryGetValue("type", out var typed)
@@ -79,7 +95,11 @@ public static class JsonSchemaGenerator
         }
 
         if (prop.GetCustomAttribute<DescriptionAttribute>() is { Description.Length: > 0 } described)
-            schema["description"] = described.Description;
+        {
+            schema["description"] = schema.TryGetValue("description", out var values)
+                ? $"{described.Description} ({values})"
+                : described.Description;
+        }
 
         return schema;
     }
@@ -118,16 +138,12 @@ public static class JsonSchemaGenerator
         if (actual == typeof(TimeSpan))
             return TypedWithFormat("string", "duration", isNullable);
 
+        if (actual == typeof(Guid))
+            return TypedWithFormat("string", "uuid", isNullable);
+
         // Enum
         if (actual.IsEnum)
-        {
-            var names = Enum.GetNames(actual).Cast<object>().ToArray();
-            return new Dictionary<string, object>
-            {
-                ["type"] = isNullable ? new[] { "string", "null" } : (object)"string",
-                ["enum"] = names
-            };
-        }
+            return EnumSchema(actual, isNullable, WrittenByOwnConverter(actual));
 
         // Dictionary<TKey, TValue> → additionalProperties
         var dictValueType = GetDictionaryValueType(actual);
@@ -164,6 +180,102 @@ public static class JsonSchemaGenerator
 
         return Typed("string", isNullable);
     }
+
+    /// <summary>
+    /// An enum's schema: what its converter writes for each member, or its names when that is nothing.
+    /// </summary>
+    private static Dictionary<string, object> EnumSchema(
+        Type enumType, bool isNullable, List<(object Member, JsonElement Value)> written)
+    {
+        var allowsNull = isNullable || written.Any(w => w.Value.ValueKind is JsonValueKind.Null);
+
+        string[] words = [.. written
+            .Where(w => w.Value.ValueKind is JsonValueKind.String)
+            .Select(w => w.Value.GetString()!)
+            .Distinct()];
+
+        var numbers = written
+            .Where(w => w.Value.ValueKind is JsonValueKind.Number)
+            .DistinctBy(w => w.Value.GetRawText())
+            .ToList();
+
+        // A number does not say which member it is, so the description does.
+        var named = words.Length == 0 && numbers.Count > 0
+            ? new Dictionary<string, object>
+            {
+                ["type"] = "integer",
+                ["enum"] = numbers.Select(w => (object)w.Value).ToArray(),
+                ["description"] = string.Join(", ", numbers.Select(w => $"{w.Value.GetRawText()} = {w.Member}"))
+            }
+            : new Dictionary<string, object>
+            {
+                ["type"] = "string",
+                ["enum"] = (words.Length > 0 ? words : Enum.GetNames(enumType)).Cast<object>().ToArray()
+            };
+
+        // An enum list allows only the values in it, whatever the type beside it says, so null
+        // is a branch of its own.
+        return allowsNull
+            ? new Dictionary<string, object> { ["anyOf"] = new[] { named, Typed("null", isNullable: false) } }
+            : named;
+    }
+
+    /// <summary>
+    /// What the converter an enum type declares writes for each member; empty for a type that declares none.
+    /// </summary>
+    private static List<(object Member, JsonElement Value)> WrittenByOwnConverter(Type enumType) =>
+        enumType.IsDefined(typeof(JsonConverterAttribute), inherit: false)
+            ? Written(enumType, member => JsonSerializer.SerializeToElement(member, enumType))
+            : [];
+
+    /// <summary>What the converter an enum property declares writes for each member.</summary>
+    /// <remarks>
+    /// The converter is set on a property, not in the options: one that leaves its value to the serializer
+    /// would be called again from there without end.
+    /// </remarks>
+    private static List<(object Member, JsonElement Value)> WrittenByPropertyConverter(
+        JsonConverterAttribute declared, Type propertyType, Type enumType) =>
+        Written(enumType, member =>
+        {
+            var converter = declared.ConverterType is { } converterType
+                ? (JsonConverter)Activator.CreateInstance(converterType)!
+                : declared.CreateConverter(propertyType)!;
+
+            // A nullable property takes a converter of the enum or of its nullable.
+            var holder = JsonTypeInfo.CreateJsonTypeInfo<PropertyHolder>(PropertyJson);
+            var value = holder.CreateJsonPropertyInfo(converter.CanConvert(propertyType) ? propertyType : enumType, "value");
+            value.CustomConverter = converter;
+            value.Get = _ => member;
+            holder.Properties.Add(value);
+
+            return JsonSerializer.SerializeToElement(new PropertyHolder(), holder).GetProperty("value");
+        });
+
+    /// <summary>
+    /// What <paramref name="write"/> gives for each member, which is what its converter reads back. A member
+    /// it throws for is left out, so this is empty for a converter that only reads.
+    /// </summary>
+    private static List<(object Member, JsonElement Value)> Written(Type enumType, Func<object, JsonElement> write)
+    {
+        var written = new List<(object Member, JsonElement Value)>();
+
+        foreach (object member in Enum.GetValues(enumType))
+        {
+            try
+            {
+                written.Add((member, write(member)));
+            }
+            catch (Exception)
+            {
+                // A converter may refuse a member with any exception, and a schema can be made without it.
+            }
+        }
+
+        return written;
+    }
+
+    /// <summary>The object a property's converter is run on.</summary>
+    private sealed class PropertyHolder;
 
     private static Type? GetDictionaryValueType(Type type)
     {
