@@ -47,8 +47,8 @@ public sealed record StreamingChatState
     internal HashSet<AgentMessage> Synthetic { get; init; } = new(ReferenceEqualityComparer.Instance);
 
     /// <summary>
-    /// The tools that returned a non-retryable error in this turn: a later call to one is not run.
-    /// Shared by every copy of one run's state.
+    /// The calls that returned a non-retryable error in this turn, by <see cref="ToolDispatch.FatalKey"/>:
+    /// the same call later in the turn is not run. Shared by every copy of one run's state.
     /// </summary>
     internal HashSet<string> FailedPermanently { get; init; } = new(StringComparer.Ordinal);
 
@@ -428,7 +428,9 @@ public static class StreamingChatWorkflow
 
                     foreach (var call in state.LastResponse.ToolCalls!)
                     {
-                        if (state.FailedPermanently.Contains(call.FunctionName))
+                        var fatalKey = ToolDispatch.FatalKey(call, toolKit?.Tools);
+
+                        if (state.FailedPermanently.Contains(fatalKey))
                         {
                             state.Messages.Add(AgentMessage.ToolResult(call.Id, ToolDispatch.NotRunAfterFatal));
                             continue;
@@ -448,7 +450,7 @@ public static class StreamingChatWorkflow
                         if (toolResult.IsError && !toolResult.IsRetryable)
                         {
                             hasNonRetryable = true;
-                            state.FailedPermanently.Add(call.FunctionName);
+                            state.FailedPermanently.Add(fatalKey);
                         }
 
                         var carried = toolResult.Value;
@@ -469,7 +471,7 @@ public static class StreamingChatWorkflow
                     {
                         AddSynthetic(state, AgentMessage.User(
                             "One or more tools returned a permanent error that will not succeed on retry. " +
-                            "Do not call those tools again. Proceed with your best answer using any information you already have."));
+                            "Do not repeat those calls. Proceed with your best answer using any information you already have."));
                     }
 
                     return state with

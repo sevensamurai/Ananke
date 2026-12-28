@@ -13,6 +13,8 @@ namespace Ananke.Learning.Knowledge.Reporting;
 ///     centrality, community membership (when an <see cref="ICommunityDetector"/>
 ///     is provided), and graph statistics.</item>
 /// </list>
+/// The graph must list its nodes, an <see cref="IListableKnowledgeGraph"/>; <see cref="ExportAsync"/> throws
+/// <see cref="NotSupportedException"/> for any other graph.
 /// </summary>
 public sealed class KnowledgeReportExporter(
     IKnowledgeGraph graph,
@@ -29,6 +31,7 @@ public sealed class KnowledgeReportExporter(
     /// <paramref name="outputDirectory"/>.  The directory is created if it
     /// does not already exist.
     /// </summary>
+    /// <exception cref="NotSupportedException">The graph is not an <see cref="IListableKnowledgeGraph"/>.</exception>
     public async Task ExportAsync(string outputDirectory, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(outputDirectory);
@@ -127,22 +130,15 @@ public sealed class KnowledgeReportExporter(
 
     // ── helpers ──────────────────────────────────────────────────────────────
 
-    private async Task<List<GraphNode>> CollectAllNodesAsync(CancellationToken ct)
+    private async Task<IReadOnlyList<GraphNode>> CollectAllNodesAsync(CancellationToken ct)
     {
-        if (graph is InMemoryKnowledgeGraph inMemory)
-        {
-            var nodes = new List<GraphNode>();
-            foreach (var id in inMemory.AllNodeIds)
-            {
-                ct.ThrowIfCancellationRequested();
-                var node = await graph.GetNodeAsync(id, ct).ConfigureAwait(false);
-                if (node is not null) nodes.Add(node);
-            }
-            return nodes;
-        }
+#pragma warning disable ANNKEEXP005 // lists through the experimental node listing
+        if (graph is not IListableKnowledgeGraph listable)
+            throw new NotSupportedException(
+                $"{nameof(KnowledgeReportExporter)} exports a graph that lists its nodes: {graph.GetType().Name} does not implement {nameof(IListableKnowledgeGraph)}.");
 
-        // Generic fallback — best-effort via large expand from empty seeds.
-        return [];
+        return await listable.ListNodesAsync(ct).ConfigureAwait(false);
+#pragma warning restore ANNKEEXP005
     }
 
     private async Task<List<object>> CollectAllEdgesAsync(

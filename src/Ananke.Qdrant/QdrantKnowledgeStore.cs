@@ -1,6 +1,7 @@
 using Ananke.Orchestration.Knowledge;
 using Ananke.Abstractions.Agents;
 using Ananke.Orchestration.Knowledge.Embeddings;
+using Grpc.Core;
 using Qdrant.Client;
 using Qdrant.Client.Grpc;
 
@@ -20,7 +21,8 @@ namespace Ananke.Qdrant;
 /// The original text is stored in a <c>_text</c> payload field and returned with search results.
 /// The document ID is stored in an <c>_id</c> payload field and returned as the chunk's ID; a point written without
 /// one is returned with its point ID. The key <c>id</c> in a filter matches the chunk's ID through its point ID, not a
-/// metadata key. A hash of the metadata is stored in a <c>_metadata_hash</c> payload field, written with every write and
+/// metadata key: the ID's hash, or the ID itself when it is a UUID, so a point written without <c>_id</c> is matched by the
+/// ID it is returned with. A hash of the metadata is stored in a <c>_metadata_hash</c> payload field, written with every write and
 /// never returned in the chunk's metadata.
 /// </para>
 /// </remarks>
@@ -207,14 +209,20 @@ public sealed class QdrantKnowledgeStore : IListableKnowledgeStore
         ArgumentNullException.ThrowIfNull(metadata);
         await EnsureCollectionAsync(ct).ConfigureAwait(false);
 
-        var pointId = ToUuidV5(listed.Id);
-        var points = await _client.RetrieveAsync(_collectionName, pointId, withPayload: true, withVectors: false, cancellationToken: ct)
-            .ConfigureAwait(false);
-        if (points.Count == 0)
+        var points = await _client.RetrieveAsync(_collectionName, [.. PointIds(listed.Id).Select(id => new PointId { Uuid = id.ToString("D") })],
+            withPayload: true, withVectors: false, cancellationToken: ct).ConfigureAwait(false);
+        // The point at the ID's hash answers first; the ID itself as a point ID only when none is there.
+        var hashed = ToPointId(listed.Id).Uuid;
+        var point = points
+            .Where(p => MapPayload(p.Id, p.Payload, 0f).Id == listed.Id)
+            .OrderBy(p => p.Id.Uuid == hashed ? 0 : 1)
+            .FirstOrDefault();
+        if (point is null)
             return;
 
-        var payload = points[0].Payload;
-        var stored = MapPayload(points[0].Id, payload, 0f);
+        var pointId = Guid.Parse(point.Id.Uuid);
+        var payload = point.Payload;
+        var stored = MapPayload(point.Id, payload, 0f);
         var expected = listed.Metadata.Where(kv => Kept(kv.Key)).ToList();
         if (stored.Text != listed.Text
             || stored.Metadata.Count != expected.Count
@@ -386,14 +394,24 @@ public sealed class QdrantKnowledgeStore : IListableKnowledgeStore
         return listed;
     }
 
-    /// <summary>Makes a datetime payload index on <paramref name="key"/>, once per store; ordering by a key needs one.</summary>
+    /// <summary>
+    /// Makes a datetime payload index on <paramref name="key"/>, once per store; ordering by a key needs one. A client that
+    /// may only read is refused even an index the collection has, which its listing then uses.
+    /// </summary>
     private async Task EnsureDateIndexAsync(string key, CancellationToken ct)
     {
         if (_dateIndexes.ContainsKey(key))
             return;
 
-        await _client.CreatePayloadIndexAsync(_collectionName, PayloadPath(key), PayloadSchemaType.Datetime, wait: true, cancellationToken: ct)
-            .ConfigureAwait(false);
+        try
+        {
+            await _client.CreatePayloadIndexAsync(_collectionName, PayloadPath(key), PayloadSchemaType.Datetime, wait: true, cancellationToken: ct)
+                .ConfigureAwait(false);
+        }
+        catch (RpcException e) when (e.StatusCode == StatusCode.PermissionDenied)
+        {
+        }
+
         _dateIndexes.TryAdd(key, true);
     }
 
@@ -439,10 +457,10 @@ public sealed class QdrantKnowledgeStore : IListableKnowledgeStore
         List<Condition> conditions =
         [
             .. filter.Select(kv => kv.Key == IdFilterKey
-                ? Conditions.HasId(ToUuidV5(kv.Value))
+                ? Conditions.HasId([.. PointIds(kv.Value)])
                 : Conditions.MatchKeyword(PayloadPath(kv.Key), kv.Value)),
             .. filter.AnyOf.Select(kv => kv.Key == IdFilterKey
-                ? Conditions.HasId([.. kv.Value.Select(ToUuidV5)])
+                ? Conditions.HasId([.. kv.Value.SelectMany(PointIds)])
                 : Conditions.Match(PayloadPath(kv.Key), kv.Value)),
         ];
 #pragma warning restore ANNKEEXP004
@@ -490,6 +508,12 @@ public sealed class QdrantKnowledgeStore : IListableKnowledgeStore
     private static PointId ToPointId(string documentId) =>
         new() { Uuid = ToUuidV5(documentId).ToString("D") };
 
+    /// <summary>
+    /// The point ids a chunk ID may be stored under: its hash, as <see cref="UpsertAsync"/> writes it, and the ID itself
+    /// when it is a UUID, the point ID of a point written without <c>_id</c>.
+    /// </summary>
+    private static IEnumerable<Guid> PointIds(string id) =>
+        Guid.TryParse(id, out var uuid) ? [ToUuidV5(id), uuid] : [ToUuidV5(id)];
 
     /// <summary>
     /// RFC 4122 §4.3 — generates a version 5 UUID using SHA-1 hashing of the namespace UUID and name.

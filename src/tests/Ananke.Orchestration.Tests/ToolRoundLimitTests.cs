@@ -242,6 +242,119 @@ public class ToolRoundLimitTests
             m.ToolCallId == "c2" && m.Content == "Not executed: this tool returned a permanent error earlier in this turn.");
     }
 
+    /// <summary>A <c>fetch</c> tool that returns a permanent error for the address <c>gone</c>, and the addresses it ran for.</summary>
+    private static (ToolKit Kit, List<string> Fetched) FetchGoneIsFatal()
+    {
+        var fetched = new List<string>();
+        var kit = new ToolKit("k").AddTool("fetch", "Fetch.", b => b
+            .Param("url", "The address.")
+            .OnExecute(args =>
+            {
+                var url = args.Get("url");
+                fetched.Add(url);
+                return url == "gone" ? ToolResult.Fatal("404") : ToolResult.Ok("page");
+            }));
+        return (kit, fetched);
+    }
+
+    private static ScriptedAgentModel FetchGoneThenHereThenGone() => new(
+        ScriptedAgentModel.Call("c1", "fetch", """{"url":"gone"}"""),
+        ScriptedAgentModel.Call("c2", "fetch", """{"url":"here"}"""),
+        ScriptedAgentModel.Call("c3", "fetch", """{"url":"gone"}"""),
+        ScriptedAgentModel.Say("done"));
+
+    [Test]
+    public async Task AgentJob_ACallThatReturnedAPermanentError_WithOtherArgumentsRuns_AndTheSameCallIsNotRunAgain()
+    {
+        var (kit, fetched) = FetchGoneIsFatal();
+        var model = FetchGoneThenHereThenGone();
+
+        var result = await AgentJobFactory.Create<Turn>("fetcher", model)
+            .WithPrompt(s => s.Input)
+            .WithTools(kit)
+            .MapResult((s, r) => s with { Output = r })
+            .Build()
+            .ExecuteAsync(new Turn("fetch it")).WaitAsync(TimeSpan.FromSeconds(10));
+
+        result.Output.ShouldBe("done");
+        fetched.ShouldBe(["gone", "here"]);
+        model.Requests[2].Messages.ShouldContain(m => m.ToolCallId == "c2" && m.Content == "page");
+        model.Requests[3].Messages.ShouldContain(m =>
+            m.ToolCallId == "c3" && m.Content == "Not executed: this tool returned a permanent error earlier in this turn.");
+    }
+
+    [Test]
+    public async Task StreamingChat_ACallThatReturnedAPermanentError_WithOtherArgumentsRuns_AndTheSameCallIsNotRunAgain()
+    {
+        var (kit, fetched) = FetchGoneIsFatal();
+        var model = FetchGoneThenHereThenGone();
+
+        var execution = await StreamingChatWorkflow.Create("chat", model)
+            .WithTools(kit)
+            .Build()
+            .RunAsync(new StreamingChatState { Messages = [AgentMessage.User("fetch it")] }).WaitAsync(TimeSpan.FromSeconds(10));
+
+        execution.State.FullText.ShouldBe("done");
+        fetched.ShouldBe(["gone", "here"]);
+        model.Requests[2].Messages.ShouldContain(m => m.ToolCallId == "c2" && m.Content == "page");
+        model.Requests[3].Messages.ShouldContain(m =>
+            m.ToolCallId == "c3" && m.Content == "Not executed: this tool returned a permanent error earlier in this turn.");
+    }
+
+    [TestCase(true, 1)]
+    [TestCase(true, 10)]
+    [TestCase(false, 1)]
+    [TestCase(false, 10)]
+    public async Task AgentJob_AToolThatEndsTheTurnOrJob_ReturnedAPermanentError_WithOtherArgumentsStillEndsIt(bool endsJob, int maxToolRounds)
+    {
+        // With a limit of one round, the second call comes in the limit's last round.
+        var ran = new List<string>();
+        var looked = 0;
+        var kit = new ToolKit("k")
+            .AddTool("look", "Look.", () => { looked++; return ToolResult.Ok("seen"); })
+            .AddTool("finish", "Finish.", b =>
+            {
+                if (endsJob)
+                    b.EndsJob();
+                else
+                    b.EndsTurn();
+
+                b.Param("ready", "Whether it is ready.").OnExecute(args =>
+                {
+                    var ready = args.Get("ready");
+                    ran.Add(ready);
+                    return ready == "yes" ? ToolResult.Ok("finished") : ToolResult.Fatal("not ready");
+                });
+            });
+        var model = new ScriptedAgentModel(
+            ScriptedAgentModel.Call("c1", "finish", """{"ready":"no"}"""),
+            new AgentResponse { ToolCalls = [new AgentToolCall("c2", "finish", """{"ready":"yes"}"""), new AgentToolCall("c3", "look", "{}")] },
+            ScriptedAgentModel.Say("""{"Text":"done"}"""));
+
+        var result = await AgentJobFactory.Create<Turn, Answer>("finisher", model)
+            .WithPrompt(s => s.Input)
+            .WithTools(kit)
+            .WithMaxToolRounds(maxToolRounds)
+            .WhenEndedByTool((s, _) => s with { Output = "ended by the tool" })
+            .MapResult((s, r) => s with { Output = r.Text })
+            .Build()
+            .ExecuteAsync(new Turn("go")).WaitAsync(TimeSpan.FromSeconds(10));
+
+        ran.ShouldBe(["no", "yes"]);
+        looked.ShouldBe(0);
+
+        if (endsJob)
+        {
+            result.Output.ShouldBe("ended by the tool");
+            model.Requests.Count.ShouldBe(2);
+        }
+        else
+        {
+            result.Output.ShouldBe("done");
+            model.Requests[2].Messages.ShouldContain(m => m.ToolCallId == "c2" && m.Content == "finished");
+        }
+    }
+
     [Test]
     public async Task StreamingChat_ToolRoundLimit_StillCallingTools_TheApologyIsStreamed()
     {

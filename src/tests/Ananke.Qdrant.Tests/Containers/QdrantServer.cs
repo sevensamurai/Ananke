@@ -18,10 +18,18 @@ public sealed class QdrantServer
     private const int GrpcPort = 6334;
     private const int HttpPort = 6333;
 
+    /// <summary>The key that may read and write, which <see cref="Client"/> sends.</summary>
+    public const string ApiKey = "test-read-write";
+
+    private const string ReadOnlyApiKey = "test-read-only";
+
     private static IContainer? _container;
     private static bool _dockerUnavailable;
 
     public static QdrantClient? Client { get; private set; }
+
+    /// <summary>A client with the read-only key, which Qdrant refuses every write, an index included.</summary>
+    public static QdrantClient? ReadOnlyClient { get; private set; }
 
     /// <summary>The address of its gRPC port, for a client of a test's own.</summary>
     public static Uri? Address { get; private set; }
@@ -36,11 +44,14 @@ public sealed class QdrantServer
             _container = new ContainerBuilder("qdrant/qdrant:v1.19.2")
                 .WithPortBinding(GrpcPort, assignRandomHostPort: true)
                 .WithPortBinding(HttpPort, assignRandomHostPort: true)
+                .WithEnvironment("QDRANT__SERVICE__API_KEY", ApiKey)
+                .WithEnvironment("QDRANT__SERVICE__READ_ONLY_API_KEY", ReadOnlyApiKey)
                 .WithWaitStrategy(Wait.ForUnixContainer().UntilHttpRequestIsSucceeded(r => r.ForPort(HttpPort).ForPath("/readyz")))
                 .Build();
             await _container.StartAsync().WaitAsync(TimeSpan.FromMinutes(3));
             Address = new Uri($"http://{_container.Hostname}:{_container.GetMappedPublicPort(GrpcPort)}");
-            Client = new QdrantClient(Address);
+            Client = new QdrantClient(Address, ApiKey);
+            ReadOnlyClient = new QdrantClient(Address, ReadOnlyApiKey);
         }
         catch (Exception e)
         {
@@ -54,6 +65,7 @@ public sealed class QdrantServer
     public async Task StopAsync()
     {
         Client?.Dispose();
+        ReadOnlyClient?.Dispose();
         if (_container is not null)
             await _container.DisposeAsync();
     }

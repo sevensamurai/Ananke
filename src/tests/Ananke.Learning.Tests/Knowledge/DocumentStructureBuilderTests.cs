@@ -24,7 +24,7 @@ public sealed class DocumentStructureBuilderTests
         await new DocumentStructureBuilder(new FakeTimeProvider(now)).AddDocumentAsync(graph, document);
 
         var edges = await graph.NeighborsAsync("doc:d1");
-        edges.Select(e => e.Relation).ShouldBe(["mentions", "cites"], ignoreOrder: true);
+        edges.Select(e => e.Relation).ShouldBe(["MENTIONS", "CITES"], ignoreOrder: true);
         edges.ShouldAllBe(e => e.ObservedAt == now);
     }
 }

@@ -459,10 +459,12 @@ internal sealed class AgentJobEngine<TState, TResult>
                     continue;
                 }
 
-                if (failedPermanently.Contains(call.FunctionName))
+                var fatalKey = ToolDispatch.FatalKey(call, _toolExecutors);
+
+                if (failedPermanently.Contains(fatalKey))
                 {
                     // Not run, so a repeat only when these arguments were answered before.
-                    if (_maxRepeatedToolRounds is not null && !answered.ContainsKey(CallKey(call)))
+                    if (_maxRepeatedToolRounds is not null && !answered.ContainsKey(ToolDispatch.CallKey(call)))
                         onlyRepeats = false;
 
                     messages.Add(AgentMessage.ToolResult(call.Id, ToolDispatch.NotRunAfterFatal));
@@ -474,14 +476,14 @@ internal sealed class AgentJobEngine<TState, TResult>
                 if (toolResult.IsError && !toolResult.IsRetryable)
                 {
                     hasNonRetryable = true;
-                    failedPermanently.Add(call.FunctionName);
+                    failedPermanently.Add(fatalKey);
                 }
 
                 var answer = AgentMessage.ToolResult(call.Id, carried);
 
                 if (_maxRepeatedToolRounds is not null)
                 {
-                    var key = CallKey(call);
+                    var key = ToolDispatch.CallKey(call);
 
                     // A repeat only if the model was sent the earlier answer: one a context strategy
                     // withheld from the last request is sent again, and asking for it is no loop.
@@ -531,7 +533,7 @@ internal sealed class AgentJobEngine<TState, TResult>
             {
                 var nudge = AgentMessage.User(
                     "One or more tools returned a permanent error that will not succeed on retry. " +
-                    "Do not call those tools again. Proceed with your best answer using any information you already have.");
+                    "Do not repeat those calls. Proceed with your best answer using any information you already have.");
                 synthetic.Add(nudge);
                 messages.Add(nudge);
             }
@@ -661,25 +663,6 @@ internal sealed class AgentJobEngine<TState, TResult>
     private static string? TargetHost(ToolEndpoint? endpoint) =>
         endpoint?.Uri is { IsAbsoluteUri: true, Host: { Length: > 0 } host } ? host : null;
 
-    /// <summary>A call's tool and its arguments with their keys in order, so the same call reads the same.</summary>
-    private static string CallKey(AgentToolCall call)
-    {
-        try
-        {
-            using var doc = JsonDocument.Parse(string.IsNullOrWhiteSpace(call.Arguments) ? "{}" : call.Arguments);
-
-            if (doc.RootElement.ValueKind == JsonValueKind.Object)
-                return call.FunctionName + "\n" + string.Join("\n", doc.RootElement.EnumerateObject()
-                    .OrderBy(p => p.Name, StringComparer.Ordinal)
-                    .Select(p => p.Name + "=" + p.Value.GetRawText()));
-        }
-        catch (JsonException)
-        {
-        }
-
-        return call.FunctionName + "\n" + call.Arguments;
-    }
-
     /// <summary>
     /// One last chance instead of an abrupt failure: every call the model asked for when its turn
     /// stopped is answered with <paramref name="stub"/> so the transcript stays valid — except a call
@@ -687,8 +670,8 @@ internal sealed class AgentJobEngine<TState, TResult>
     /// — then one more call with the same tools, asked not to use them. Still asking for tools after that
     /// really is exhausted, not a fluke that one extra round would have cleared, and throws
     /// <paramref name="failure"/>, which names why the turn stopped. <see langword="null"/>, with no call
-    /// made, when a call to a tool that ends the job ran. A tool in <paramref name="failedPermanently"/>
-    /// is not run again.
+    /// made, when a call to a tool that ends the job ran. A call held in <paramref name="failedPermanently"/>
+    /// (<see cref="ToolDispatch.FatalKey"/>) is not run again.
     /// </summary>
     private async Task<AgentResponse?> FinishTurnAsync(
         List<AgentMessage> messages,
@@ -712,7 +695,7 @@ internal sealed class AgentJobEngine<TState, TResult>
 
         foreach (var call in pending.ToolCalls!)
         {
-            if (failedPermanently.Contains(call.FunctionName))
+            if (failedPermanently.Contains(ToolDispatch.FatalKey(call, _toolExecutors)))
             {
                 messages.Add(AgentMessage.ToolResult(call.Id, ToolDispatch.NotRunAfterFatal));
                 continue;

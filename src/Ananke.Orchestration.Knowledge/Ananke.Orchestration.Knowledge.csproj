@@ -12,6 +12,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- EntityScopedKnowledgeStore names the ids CatalogAwareKnowledgeStore.Deleting holds as the inner store has them. -->
+    <InternalsVisibleTo Include="Ananke.Learning" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\Ananke.Abstractions\Ananke.Abstractions.csproj" />
   </ItemGroup>
 

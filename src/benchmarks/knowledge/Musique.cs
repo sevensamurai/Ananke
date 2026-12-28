@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
+using Ananke.Abstractions.Agents;
 using Ananke.Orchestration.Knowledge;
 
 namespace Ananke.Benchmarks.Knowledge;
@@ -38,6 +39,12 @@ internal static class Musique
         [property: JsonPropertyName("paragraph_text")] string Text,
         [property: JsonPropertyName("is_supporting")] bool IsSupporting);
 
+    /// <summary>One hop: its question, where <c>#1</c> stands for the first hop's answer, its answer and its supporting paragraph.</summary>
+    internal sealed record Hop(
+        [property: JsonPropertyName("question")] string Text,
+        string Answer,
+        [property: JsonPropertyName("paragraph_support_idx")] int? SupportIdx);
+
     internal sealed record Question(
         string Id,
         IReadOnlyList<Paragraph> Paragraphs,
@@ -49,6 +56,10 @@ internal static class Musique
         /// <summary>The number of hops, from the id's prefix (<c>2hop__…</c>, <c>3hop1__…</c>).</summary>
         public string Hops => Id[..4];
 
+        /// <summary>The single-hop questions it was composed from, in order.</summary>
+        [JsonPropertyName("question_decomposition")]
+        public IReadOnlyList<Hop> Decomposition { get; init; } = [];
+
         /// <summary>The line it was read from, written again unchanged as the sample's ground truth.</summary>
         [JsonIgnore]
         public string Line { get; init; } = "";
@@ -58,9 +69,12 @@ internal static class Musique
     internal static string Key(Paragraph paragraph) =>
         "musique:" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes($"{paragraph.Title}\n{paragraph.Text}")))[..16];
 
-    /// <summary>The sample's ids, in the order drawn.</summary>
-    internal static IReadOnlyList<string> SampleIds() =>
-        [.. File.ReadLines(Path.Combine(AppContext.BaseDirectory, SampleFile)).Where(l => l.Length > 0 && !l.StartsWith('#'))];
+    /// <summary>The tag and search spike's 40 question ids, drawn from the sample, with the seed and the rule that drew them.</summary>
+    public const string SpikeSampleFile = "musique-spike-sample.txt";
+
+    /// <summary>A sample's ids, in the order drawn.</summary>
+    internal static IReadOnlyList<string> SampleIds(string file = SampleFile) =>
+        [.. File.ReadLines(Path.Combine(AppContext.BaseDirectory, file)).Where(l => l.Length > 0 && !l.StartsWith('#'))];
 
     /// <summary>The sampled questions of a set, in the sample's order; <paramref name="answerable"/> picks MuSiQue-Full's twin.</summary>
     internal static List<Question> Read(string file, IReadOnlyList<string> ids, bool answerable)
@@ -151,13 +165,7 @@ internal static class Musique
         await using var index = await BuildAsync(directory, questions, "musique_chunks", BenchStore.Memory, ct);
         var asked = await AskAsync(index, questions, maxCost, ct);
         var answered = asked.Answered;
-        await File.WriteAllLinesAsync(predictions, asked.Rows.Select((row, i) => new JsonObject
-        {
-            ["id"] = questions[i].Id,
-            ["predicted_answer"] = (string?)row?["answer"] ?? "",
-            ["predicted_support_idxs"] = row?["support_idxs"]?.DeepClone() ?? new JsonArray(),
-            ["predicted_answerable"] = row?["answer"] is { } a && !Insufficient((string)a!),
-        }.ToJsonString()), ct);
+        await File.WriteAllLinesAsync(predictions, asked.Rows.Select((row, i) => Prediction(questions[i], row)), ct);
         await File.WriteAllLinesAsync(gold, questions.Select(q => q.Line), ct);
 
         var result = Describe(index, BenchStore.Memory, questions);
@@ -167,6 +175,15 @@ internal static class Musique
         asked.Describe(result);
         return result;
     }
+
+    /// <summary>A question's line for MuSiQue's script, from its answered row; an empty answer when there is none.</summary>
+    internal static string Prediction(Question question, JsonObject? row) => new JsonObject
+    {
+        ["id"] = question.Id,
+        ["predicted_answer"] = (string?)row?["answer"] ?? "",
+        ["predicted_support_idxs"] = row?["support_idxs"]?.DeepClone() ?? new JsonArray(),
+        ["predicted_answerable"] = row?["answer"] is { } a && !Insufficient((string)a!),
+    }.ToJsonString();
 
     /// <summary>
     /// Whether the pool holds every supporting paragraph of <paramref name="answerable"/> that its unanswerable twin
@@ -218,23 +235,29 @@ internal static class Musique
                 MaxPerSource = Answering.MaxPerSource,
                 JoinPerSource = Answering.Join,
             }, ct);
-            var (answer, response) = await Qa.AskAsync(model, question.Text, string.Join("\n\n--------------\n\n", top.Select(c => c.Text)), ct);
-            var own = question.Paragraphs.ToDictionary(Key, p => p, StringComparer.Ordinal);
-            var inContext = top.Select(Retrieval.Source).Where(own.ContainsKey).Select(k => own[k]).ToList();
-            var supporting = question.Paragraphs.Where(p => p.IsSupporting).ToList();
-            return new JsonObject
-            {
-                ["id"] = question.Id,
-                ["question"] = question.Text,
-                ["gold"] = question.Answer,
-                ["answer"] = answer,
-                ["insufficient"] = Insufficient(answer),
-                ["support_idxs"] = new JsonArray([.. inContext.Select(p => (JsonNode)p.Idx)]),
-                ["all_supporting_in_context"] = supporting.Count > 0 && supporting.All(inContext.Contains),
-                ["stop"] = response.StopReason.ToString(),
-                ["context"] = new JsonArray([.. top.Select(c => (JsonNode)Retrieval.Source(c))]),
-            };
+            return await AnswerAsync(model, question, top, ct);
         }, ct);
+
+    /// <summary>One question asked over the results given, in the harness's prompt, and the row kept of it.</summary>
+    internal static async Task<JsonObject> AnswerAsync(IAgentModel model, Question question, IReadOnlyList<KnowledgeChunk> top, CancellationToken ct)
+    {
+        var (answer, response) = await Qa.AskAsync(model, question.Text, string.Join("\n\n--------------\n\n", top.Select(c => c.Text)), ct);
+        var own = question.Paragraphs.ToDictionary(Key, p => p, StringComparer.Ordinal);
+        var inContext = top.Select(Retrieval.Source).Where(own.ContainsKey).Select(k => own[k]).ToList();
+        var supporting = question.Paragraphs.Where(p => p.IsSupporting).ToList();
+        return new JsonObject
+        {
+            ["id"] = question.Id,
+            ["question"] = question.Text,
+            ["gold"] = question.Answer,
+            ["answer"] = answer,
+            ["insufficient"] = Insufficient(answer),
+            ["support_idxs"] = new JsonArray([.. inContext.Select(p => (JsonNode)p.Idx)]),
+            ["all_supporting_in_context"] = supporting.Count > 0 && supporting.All(inContext.Contains),
+            ["stop"] = response.StopReason.ToString(),
+            ["context"] = new JsonArray([.. top.Select(c => (JsonNode)Retrieval.Source(c))]),
+        };
+    }
 
     private static Task<BenchIndex> BuildAsync(string directory, List<Question> questions, string table, BenchStore where, CancellationToken ct) =>
         BenchIndex.BuildAsync(directory, Pool(questions), ["title"], dateField: null, table, where, ct);
@@ -250,7 +273,7 @@ internal static class Musique
         ["index_seconds"] = Math.Round(index.Took.TotalSeconds, 1),
     };
 
-    private static double Share(IReadOnlyList<JsonObject> rows, Func<JsonObject, bool> test) =>
+    internal static double Share(IReadOnlyList<JsonObject> rows, Func<JsonObject, bool> test) =>
         rows.Count == 0 ? 0 : Math.Round(rows.Count(test) / (double)rows.Count, 4);
 
     private static readonly JsonSerializerOptions Json = new() { PropertyNameCaseInsensitive = true };

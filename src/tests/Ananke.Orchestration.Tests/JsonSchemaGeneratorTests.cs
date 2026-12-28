@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 using Ananke.Abstractions.Agents;
@@ -136,6 +137,262 @@ public class JsonSchemaGeneratorTests
         enumValues.ShouldContain("Closed");
     }
 
+    private record WithNullableEnum
+    {
+        public Status? State { get; init; }
+        [System.ComponentModel.Description("Where it was")]
+        public Status? Before { get; init; }
+        public List<Status?> History { get; init; } = [];
+    }
+
+    [Test]
+    public void Generate_ANullableEnumProperty_IsAnyOfTheEnumAndNull()
+    {
+        const string nullableStatus =
+            """{"anyOf":[{"type":"string","enum":["Pending","Active","Closed"]},{"type":"null"}]""";
+
+        var properties = JsonDocument.Parse(JsonSchemaGenerator.Generate<WithNullableEnum>())
+            .RootElement.GetProperty("properties");
+
+        properties.GetProperty("State").GetRawText().ShouldBe(nullableStatus + "}");
+        properties.GetProperty("Before").GetRawText()
+            .ShouldBe(nullableStatus + ""","description":"Where it was"}""");
+        properties.GetProperty("History").GetProperty("items").GetRawText().ShouldBe(nullableStatus + "}");
+    }
+
+    [JsonConverter(typeof(LevelConverter))]
+    private enum Level { Low, High, Highest = High }
+
+    [JsonConverter(typeof(JsonNumberEnumConverter<Rank>))]
+    private enum Rank { First = 1, Second }
+
+    [JsonConverter(typeof(ReadOnlyConverter))]
+    private enum Mark { Pass, Fail }
+
+    [JsonConverter(typeof(VerdictConverter))]
+    private enum Verdict { Unknown, Pass, Fail }
+
+    [JsonConverter(typeof(AnswerConverter))]
+    private enum Answer { None, Yes, No }
+
+    private record WithPartlyWrittenEnums
+    {
+        public Verdict Verdict { get; init; }
+        public Answer Answer { get; init; }
+    }
+
+    private record WithConvertedEnums
+    {
+        public Level Level { get; init; }
+        public Level? Before { get; init; }
+        public Rank Rank { get; init; }
+        [System.ComponentModel.Description("Where it came")]
+        public Rank Place { get; init; }
+        public Rank? RankBefore { get; init; }
+        public Mark Mark { get; init; }
+    }
+
+    [Test]
+    public void Generate_AnEnumWithItsOwnConverter_ListsWhatTheConverterWrites()
+    {
+        var properties = JsonDocument.Parse(JsonSchemaGenerator.Generate<WithConvertedEnums>())
+            .RootElement.GetProperty("properties");
+
+        properties.GetProperty("Level").GetRawText().ShouldBe("""{"type":"string","enum":["l","h"]}""");
+        properties.GetProperty("Before").GetRawText()
+            .ShouldBe("""{"anyOf":[{"type":"string","enum":["l","h"]},{"type":"null"}]}""");
+    }
+
+    [Test]
+    public void Generate_AnEnumWhoseConverterWritesNumbers_ListsAndNamesThem()
+    {
+        const string number = """{"type":"integer","enum":[1,2],"description":"1 = First, 2 = Second""" + "\"";
+
+        var properties = JsonDocument.Parse(JsonSchemaGenerator.Generate<WithConvertedEnums>())
+            .RootElement.GetProperty("properties");
+
+        properties.GetProperty("Rank").GetRawText().ShouldBe(number + "}");
+        properties.GetProperty("RankBefore").GetRawText()
+            .ShouldBe($$"""{"anyOf":[{{number}}},{"type":"null"}]}""");
+        properties.GetProperty("Place").GetProperty("description").GetString()
+            .ShouldBe("Where it came (1 = First, 2 = Second)");
+    }
+
+    [Test]
+    public void Generate_AnEnumWhoseConverterOnlyReads_ListsItsNames()
+    {
+        JsonDocument.Parse(JsonSchemaGenerator.Generate<WithConvertedEnums>())
+            .RootElement.GetProperty("properties").GetProperty("Mark").GetRawText()
+            .ShouldBe("""{"type":"string","enum":["Pass","Fail"]}""");
+    }
+
+    [Test]
+    public void Generate_AnEnumWhoseConverterThrowsForAMember_ListsTheWordsOfTheOthers()
+    {
+        JsonDocument.Parse(JsonSchemaGenerator.Generate<WithPartlyWrittenEnums>())
+            .RootElement.GetProperty("properties").GetProperty("Verdict").GetRawText()
+            .ShouldBe("""{"type":"string","enum":["ok","ko"]}""");
+    }
+
+    [Test]
+    public void Generate_AnEnumWhoseConverterWritesNullForAMember_ListsTheWordsAndNull()
+    {
+        JsonDocument.Parse(JsonSchemaGenerator.Generate<WithPartlyWrittenEnums>())
+            .RootElement.GetProperty("properties").GetProperty("Answer").GetRawText()
+            .ShouldBe("""{"anyOf":[{"type":"string","enum":["y","n"]},{"type":"null"}]}""");
+    }
+
+    private enum Step { Open, Closed }
+
+    private record WithConvertedProperties
+    {
+        [JsonConverter(typeof(StepConverter))]
+        public Step Step { get; init; }
+
+        [JsonConverter(typeof(StepConverter))]
+        public Step? Before { get; init; }
+
+        [JsonConverter(typeof(NullableStepConverter))]
+        public Step? Next { get; init; }
+
+        [JsonConverter(typeof(JsonNumberEnumConverter<Step>))]
+        [System.ComponentModel.Description("Where it ends")]
+        public Step Last { get; init; }
+
+        [JsonConverter(typeof(LevelWordConverter))]
+        public Level Level { get; init; }
+
+        [StepWords("open!", "closed!")]
+        public Step Marked { get; init; }
+
+        [JsonConverter(typeof(DelegatingConverter))]
+        public Step Delegated { get; init; }
+
+        public Step Plain { get; init; }
+        public Step? PlainBefore { get; init; }
+        public Level Typed { get; init; }
+    }
+
+    [TestCase("Step", """{"type":"string","enum":["o","c"]}""")]
+    [TestCase("Before", """{"anyOf":[{"type":"string","enum":["o","c"]},{"type":"null"}]}""")]
+    [TestCase("Next", """{"anyOf":[{"type":"string","enum":["o?","c?"]},{"type":"null"}]}""")]
+    [TestCase("Last", """{"type":"integer","enum":[0,1],"description":"Where it ends (0 = Open, 1 = Closed)"}""")]
+    [TestCase("Level", """{"type":"string","enum":["low","high"]}""")]
+    [TestCase("Marked", """{"type":"string","enum":["open!","closed!"]}""")]
+    [TestCase("Delegated", """{"type":"string","enum":["Open","Closed"]}""")]
+    public void Generate_AnEnumPropertyWithItsOwnConverter_ListsWhatThatConverterWrites(string property, string schema)
+    {
+        JsonDocument.Parse(JsonSchemaGenerator.Generate<WithConvertedProperties>())
+            .RootElement.GetProperty("properties").GetProperty(property).GetRawText().ShouldBe(schema);
+    }
+
+    [TestCase("Plain", """{"type":"string","enum":["Open","Closed"]}""")]
+    [TestCase("PlainBefore", """{"anyOf":[{"type":"string","enum":["Open","Closed"]},{"type":"null"}]}""")]
+    [TestCase("Typed", """{"type":"string","enum":["l","h"]}""")]
+    public void Generate_AnEnumPropertyWithoutAConverter_ListsWhatItsTypeDoes(string property, string schema)
+    {
+        JsonDocument.Parse(JsonSchemaGenerator.Generate<WithConvertedProperties>())
+            .RootElement.GetProperty("properties").GetProperty(property).GetRawText().ShouldBe(schema);
+    }
+
+    private sealed class StepConverter : JsonConverter<Step>
+    {
+        public override Step Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+            reader.GetString() == "c" ? Step.Closed : Step.Open;
+
+        public override void Write(Utf8JsonWriter writer, Step value, JsonSerializerOptions options) =>
+            writer.WriteStringValue(value == Step.Closed ? "c" : "o");
+    }
+
+    private sealed class NullableStepConverter : JsonConverter<Step?>
+    {
+        public override Step? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+            reader.GetString() == "c?" ? Step.Closed : Step.Open;
+
+        public override void Write(Utf8JsonWriter writer, Step? value, JsonSerializerOptions options) =>
+            writer.WriteStringValue(value == Step.Closed ? "c?" : "o?");
+    }
+
+    /// <summary>Leaves the value to the serializer, as a converter on a property may.</summary>
+    private sealed class DelegatingConverter : JsonConverter<Step>
+    {
+        public override Step Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+            JsonSerializer.Deserialize<Step>(ref reader, options);
+
+        public override void Write(Utf8JsonWriter writer, Step value, JsonSerializerOptions options) =>
+            JsonSerializer.Serialize(writer, value, options);
+    }
+
+    /// <summary>Makes its converter itself, so it names no converter type.</summary>
+    private sealed class StepWordsAttribute(string open, string closed) : JsonConverterAttribute
+    {
+        public override JsonConverter CreateConverter(Type typeToConvert) => new WordsConverter(open, closed);
+
+        private sealed class WordsConverter(string open, string closed) : JsonConverter<Step>
+        {
+            public override Step Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+                reader.GetString() == closed ? Step.Closed : Step.Open;
+
+            public override void Write(Utf8JsonWriter writer, Step value, JsonSerializerOptions options) =>
+                writer.WriteStringValue(value == Step.Closed ? closed : open);
+        }
+    }
+
+    private sealed class LevelWordConverter : JsonConverter<Level>
+    {
+        public override Level Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+            reader.GetString() == "high" ? Level.High : Level.Low;
+
+        public override void Write(Utf8JsonWriter writer, Level value, JsonSerializerOptions options) =>
+            writer.WriteStringValue(value == Level.High ? "high" : "low");
+    }
+
+    private sealed class VerdictConverter : JsonConverter<Verdict>
+    {
+        public override Verdict Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+            reader.GetString() == "ko" ? Verdict.Fail : Verdict.Pass;
+
+        public override void Write(Utf8JsonWriter writer, Verdict value, JsonSerializerOptions options) =>
+            writer.WriteStringValue(value switch
+            {
+                Verdict.Pass => "ok",
+                Verdict.Fail => "ko",
+                _ => throw new ArgumentOutOfRangeException(nameof(value))
+            });
+    }
+
+    private sealed class AnswerConverter : JsonConverter<Answer>
+    {
+        public override Answer Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+            reader.GetString() switch { "y" => Answer.Yes, "n" => Answer.No, _ => Answer.None };
+
+        public override void Write(Utf8JsonWriter writer, Answer value, JsonSerializerOptions options)
+        {
+            if (value is Answer.None)
+                writer.WriteNullValue();
+            else
+                writer.WriteStringValue(value is Answer.Yes ? "y" : "n");
+        }
+    }
+
+    private sealed class LevelConverter : JsonConverter<Level>
+    {
+        public override Level Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+            reader.GetString() == "h" ? Level.High : Level.Low;
+
+        public override void Write(Utf8JsonWriter writer, Level value, JsonSerializerOptions options) =>
+            writer.WriteStringValue(value == Level.High ? "h" : "l");
+    }
+
+    private sealed class ReadOnlyConverter : JsonConverter<Mark>
+    {
+        public override Mark Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+            Enum.Parse<Mark>(reader.GetString()!);
+
+        public override void Write(Utf8JsonWriter writer, Mark value, JsonSerializerOptions options) =>
+            throw new NotSupportedException();
+    }
+
     // ── Collection types ─────────────────────────────────────────────────────
 
     private record WithList { public List<string> Tags { get; init; } = []; }
@@ -200,6 +457,42 @@ public class JsonSchemaGeneratorTests
 
         ((string)birthDate["type"]).ShouldBe("string");
         ((string)birthDate["format"]).ShouldBe("date");
+    }
+
+    // ── Guid ─────────────────────────────────────────────────────────────────
+
+    private record WithGuids
+    {
+        public Guid Id { get; init; }
+        public Guid? ParentId { get; init; }
+    }
+
+    [Test]
+    public void Generate_AGuidProperty_IsAUuidString()
+    {
+        var properties = JsonDocument.Parse(JsonSchemaGenerator.Generate<WithGuids>())
+            .RootElement.GetProperty("properties");
+
+        properties.GetProperty("Id").GetRawText().ShouldBe("""{"type":"string","format":"uuid"}""");
+        properties.GetProperty("ParentId").GetRawText()
+            .ShouldBe("""{"type":["string","null"],"format":"uuid"}""");
+    }
+
+    // ── Static properties ────────────────────────────────────────────────────
+
+    private record WithStatic
+    {
+        public static WithStatic Empty { get; } = new();
+        public string Name { get; init; } = string.Empty;
+    }
+
+    [Test]
+    public void Generate_AStaticProperty_IsNeitherEmittedNorRequired()
+    {
+        var schema = JsonSchemaGenerator.GenerateForType(typeof(WithStatic));
+
+        ((Dictionary<string, object>)schema["properties"]).Keys.ShouldBe(["Name"]);
+        ((List<string>)schema["required"]).ShouldBe(["Name"]);
     }
 
     // ── What a field means ────────────────────────────────────────────────

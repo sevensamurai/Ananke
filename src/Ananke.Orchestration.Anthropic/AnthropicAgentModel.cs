@@ -36,8 +36,10 @@ public sealed class AnthropicAgentModel : IStreamingAgentModel
     /// <summary>
     /// Creates an <see cref="AnthropicAgentModel"/> from an API key, model name, and optional
     /// custom endpoint. Use <paramref name="endpoint"/> for Anthropic-compatible providers such as
-    /// Moonshot/Kimi, DeepSeek, or Zhipu/GLM. Convenience factory for use with <c>ModelResolver</c>
+    /// Moonshot/Kimi or Zhipu/GLM. Convenience factory for use with <c>ModelResolver</c>
     /// or standalone construction.
+    /// A request's <see cref="AgentRequest.ResponseFormat"/> is sent as Anthropic's structured output
+    /// format only, so an endpoint that does not read it gives a reply held to no schema.
     /// </summary>
     /// <param name="apiKey">API key for the target endpoint.</param>
     /// <param name="model">Model name (e.g. <c>"claude-sonnet-4-5"</c>).</param>
@@ -340,15 +342,6 @@ public sealed class AnthropicAgentModel : IStreamingAgentModel
         request.ThrowIfRequestFields("The Anthropic adapter");
 #pragma warning restore ANNKEEXP003
 
-        string? system = null;
-
-        if (request.SystemPrompt is not null && request.ResponseFormat is not null)
-            system = $"{request.SystemPrompt}\n\nYou must respond with valid JSON matching this schema:\n{request.ResponseFormat.JsonSchema}";
-        else if (request.SystemPrompt is not null)
-            system = request.SystemPrompt;
-        else if (request.ResponseFormat is not null)
-            system = $"You must respond with valid JSON matching this schema:\n{request.ResponseFormat.JsonSchema}\nRespond ONLY with the JSON object, no other text.";
-
         IReadOnlyList<ToolUnion>? tools = request.Tools is { Count: > 0 }
             ? request.Tools.Select<AgentTool, ToolUnion>(t => new Tool
             {
@@ -366,8 +359,8 @@ public sealed class AnthropicAgentModel : IStreamingAgentModel
             Tools = tools
         };
 
-        if (system is not null)
-            parameters = parameters with { System = system };
+        if (request.SystemPrompt is not null)
+            parameters = parameters with { System = request.SystemPrompt };
 
         // Only when set: null must reach the provider as "absent", not as 0.
         //
@@ -389,8 +382,19 @@ public sealed class AnthropicAgentModel : IStreamingAgentModel
 
         // Effort only, never a thinking setting: current Claude models think by default, and effort is
         // what sets how much. A level the model does not accept is the service's 400 to give.
+        OutputConfig? output = null;
         if (request.ReasoningEffort is { } effort)
-            parameters = parameters with { OutputConfig = new OutputConfig { Effort = ToEffort(effort) } };
+            output = new OutputConfig { Effort = ToEffort(effort) };
+
+        // The schema as given: one the service does not take is the service's 400 to give.
+        if (request.ResponseFormat is { } format)
+            output = (output ?? new OutputConfig()) with
+            {
+                Format = new JsonOutputFormat { Schema = ParseJsonElementDict(format.JsonSchema) }
+            };
+
+        if (output is not null)
+            parameters = parameters with { OutputConfig = output };
 
         // Automatic caching: the service puts the cache breakpoint on the last block it can cache and moves it as a
         // conversation grows, at its default lifetime.

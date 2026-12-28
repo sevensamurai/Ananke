@@ -1,0 +1,208 @@
+# FRAMES datasets/google/frames-benchmark at 01448f9500f3a1d19d442c74b5c0f18b63bc7abc; questions naming neither Tabular nor Numerical reasoning; difficult: 4 or more articles, 40 drawn; simple: 2 articles and one reasoning type, 10 drawn; random.Random(329).sample over each group in row order, the difficult first; each group listed in row order
+# Each article at its last revision before 2024-09-19T00:00:00Z; sha256 is that of its text file.
+group	row	link	title	revision	timestamp	sha256
+difficult	7	https://en.wikipedia.org/wiki/Father_of_Asahd	Father of Asahd	1240250448	2024-08-14T10:38:03Z	0fa8a2eb59236c5b37855a898231bff5663e29d99692efb9df7af166b35287df
+difficult	7	https://en.wikipedia.org/wiki/DJ_Khaled	DJ Khaled	1246311841	2024-09-18T05:10:53Z	f9979198ac962a393c7b3a421c2a94589ae8365f142eec7841bbc74e1fcdcb7a
+difficult	7	https://en.wikipedia.org/wiki/Dr._Phillips_High_School	Dr. Phillips High School	1245520261	2024-09-13T13:18:09Z	c597b020d900d37559a41b76cdd04771f80905cb47375f46aa37f5d24b92ab84
+difficult	7	https://en.wikipedia.org/wiki/Mark_Ruiz	Mark Ruiz	1246060597	2024-09-16T17:22:50Z	485a5a80b60c07d28ef02139ee510a228dba3cff77744845d6f561456587aac2
+difficult	41	https://en.wikipedia.org/wiki/Minardi_M194	Minardi M194	1128095831	2022-12-18T10:07:09Z	84e182386af104431a209e8721c518d9bf4d6012a3320f0be9f18be5cb121d02
+difficult	41	https://en.wikipedia.org/wiki/Pierluigi_Martini	Pierluigi Martini	1190127846	2023-12-16T02:54:02Z	d99762776f5a852f362d9b5d34513f6c36df650272f20b20cf89475ad2288cd6
+difficult	41	https://en.wikipedia.org/wiki/Giancarlo_Martini	Giancarlo Martini	1215236502	2024-03-23T22:47:22Z	65fa37063c78be4cec010b06e0927b100dd52304e537882928d32e9f94f3e9b4
+difficult	41	https://en.wikipedia.org/wiki/List_of_cocktails	List of cocktails	1245912375	2024-09-15T21:02:36Z	02041dfd7a00a09fd30085d5225f8a60b1952c79388dc6651783bb33aeff90a9
+difficult	44	https://en.wikipedia.org/wiki/List_of_postcode_areas_in_the_United_Kingdom	List of postcode areas in the United Kingdom	1244247366	2024-09-05T22:42:47Z	5fb5fc8bee7c48d896ddb20e45a4d3b16840a7aa6ee66a50825013f24964ff5d
+difficult	44	https://en.wikipedia.org/wiki/G_postcode_area	G postcode area	1214198910	2024-03-17T14:25:57Z	b162cecef258b12be9a7b8e3d5e03b75333fa3d6ff95cbbf3de28255b7b920ce
+difficult	44	https://en.wikipedia.org/wiki/Bridgeton,_Glasgow	Bridgeton, Glasgow	1218549121	2024-04-12T11:16:16Z	bc8af49f3316c571b084d9c1a6bf6c28ae6cd7322f42c134f959c53d6b4f41a3
+difficult	44	https://en.wikipedia.org/wiki/Bridgeton_railway_station	Bridgeton railway station	1191347279	2023-12-23T00:07:55Z	33499e9c15b4f1399277ea010acc6c348f093d8b946c9d90a09b0712dca93e08
+difficult	44	https://en.wikipedia.org/wiki/Calton,_Glasgow  	Calton, Glasgow	1221609470	2024-04-30T22:44:10Z	55784dae10d48497d0c31f5a82ea10028a7badb35b53748a0db52c7938a1d9d7
+difficult	44	https://en.wikipedia.org/wiki/Dalmarnock	Dalmarnock	1234224118	2024-07-13T06:45:07Z	04a9a73516b1ee706164b823fcb0c83dc97adc0fbbab9e516e598f0e2c1387e4
+difficult	66	https://en.wikipedia.org/wiki/Tim_Allsop_&_Stewart_Williams	Tim Allsop & Stewart Williams	1208800393	2024-02-19T00:18:14Z	4f91c23fd77a16f6cef2bea99b52d142cde54186a8a6328b366ff6db3c3f0e4f
+difficult	66	https://en.wikipedia.org/wiki/Elisabeth_Murdoch_(businesswoman)	Elisabeth Murdoch (businesswoman)	1245904033	2024-09-15T20:13:26Z	b27b0593d61d4bfb1b967107331fd07de81ea3682ea64377fbb5805dc20f99b8
+difficult	66	https://en.wikipedia.org/wiki/Vassar_College	Vassar College	1246048353	2024-09-16T16:07:11Z	36fb40266b0fcebf6a920c91fbb5325e32c9bcca86a0e86d280a5c26e719c8b1
+difficult	66	https://en.wikipedia.org/wiki/Yale_University	Yale University	1246072081	2024-09-16T18:40:47Z	a164b32dc9c7d6a3b321feb974d52fdd331fcab2a0035f1af484806c14c54232
+difficult	68	https://en.wikipedia.org/wiki/Kirby_(series)	Kirby (series)	1246230093	2024-09-17T18:09:53Z	6dc896368cf3feb424753ead628bde9a5ef3d59be726962d9328fa68643475de
+difficult	68	https://en.wikipedia.org/wiki/Masahiro_Sakurai	Masahiro Sakurai	1237875706	2024-07-31T22:52:30Z	819074204997c3f23f853fd8627dcec9c2eabb3288126505fc435ca443fde5b5
+difficult	68	https://en.wikipedia.org/wiki/Super_Smash_Bros._Ultimate	Super Smash Bros. Ultimate	1245599412	2024-09-13T23:26:38Z	cfaaf39ae109f3dae0b04d3d19052025097c380a096926fa0e1e99d2e4c11c3a
+difficult	68	https://en.wikipedia.org/wiki/The_Game_Awards_2020	The Game Awards 2020	1238598700	2024-08-04T18:26:36Z	5bc7e13f5720f8066eb294d402cc8be1dd21fca594b0ceddc59e7756974a3260
+difficult	72	https://en.wikipedia.org/wiki/2019_United_Kingdom_general_election	2019 United Kingdom general election	1244013677	2024-09-04T15:46:18Z	fa3dcf8afcff5d31fdd4861d9565093be43d743f9bc514e2345221075864a6c5
+difficult	72	https://en.wikipedia.org/wiki/Boris_Johnson	Boris Johnson	1246107084	2024-09-16T22:51:12Z	03a972124546ea6b594e3d1f30889d52bb21a513ee45273619dbc4db873f0dd1
+difficult	72	https://en.wikipedia.org/wiki/Jeremy_Corbyn	Jeremy Corbyn	1246176631	2024-09-17T11:39:08Z	106bad5a40f0c17a156692ed212de277bb46f6f3881be2f246599c70e77f693d
+difficult	72	https://en.wikipedia.org/wiki/Nicola_Sturgeon	Nicola Sturgeon	1244651218	2024-09-08T10:06:01Z	2fd27e7ea9aece7f1a47f07da8e244b7fba2b1a4e7411535cc740ca8616f6eea
+difficult	72	https://en.wikipedia.org/wiki/Jo_Swinson	Jo Swinson	1244041162	2024-09-04T18:49:53Z	dea74d67096fa7b3fa7ffdfa618dac5e8202b5f3feb3cd0b324ce5d377cc5117
+difficult	88	https://en.wikipedia.org/wiki/Moss	Moss	1238786296	2024-08-05T17:38:15Z	e8ecb90f59084ea2e39df4e7f83285220ca750101d1f2352fb01a1ccb618b803
+difficult	88	https://en.wikipedia.org/w/index.php?search=Polytrichum+piliferum&title=Special:Search&profile=advanced&fulltext=1&ns0=1	Polytrichum piliferum	1214800143	2024-03-21T07:06:00Z	df45c31eed4f2d4c5d86a2a89177902e251be53b8270cc8907690e3f5db1df61
+difficult	88	https://en.wikipedia.org/wiki/Cattle	Cattle	1244860773	2024-09-09T16:47:49Z	d2738a7ef2472882d1e1470035d49a9ceaec7f083f76b2c24452c9e903cfc413
+difficult	88	https://en.wikipedia.org/wiki/Fleckvieh	Fleckvieh	1241079220	2024-08-19T06:03:52Z	da4dff493a6bd1f49428fa98dbe897d4d780cc7921526e52c992489290d2df55
+difficult	93	https://en.wikipedia.org/wiki/Last_will_and_testament_of_Adolf_Hitler	Last will and testament of Adolf Hitler	1238522948	2024-08-04T09:50:58Z	98a3348c8e7b4f0a98620ea95d5713f730fe0fad44bf0eddd01b0903130fac0a
+difficult	93	https://en.wikipedia.org/wiki/Willy_Johannmeyer	Willy Johannmeyer	1212464120	2024-03-08T00:46:34Z	edf9a418c92c7096122dd25e8fc20df5c36ed00f72b815595c08beec9b14ab32
+difficult	93	https://en.wikipedia.org/wiki/Wilhelm_Zander	Wilhelm Zander	1176542988	2023-09-22T11:55:50Z	9407cb4e8e0bc1524ed8c7cadbaea1ae1716c09d65ebeed9205816226bee6677
+difficult	93	https://en.wikipedia.org/wiki/Heinz_Lorenz	Heinz Lorenz	1188559689	2023-12-06T05:05:48Z	377bb80a4b180f61f180b22ce70136f46de6e6d41d7854ebd7cedfa4ed282686
+difficult	131	https://en.wikipedia.org/wiki/Hazrati_Sultan_District	Hazrati Sultan District	1235058976	2024-07-17T13:59:27Z	5adee57247dc801dda969ca81967a268fcbffeda0ed1040e844f4e0f468497ce
+difficult	131	https://en.wikipedia.org/wiki/Samangan_Province	Samangan Province	1236738547	2024-07-26T08:28:35Z	2e5c31e4f5d8510b7524b0ff7b4d81b60fd9a76bba41fa2b15aa97e49597eaa6
+difficult	131	https://en.wikipedia.org/wiki/Baghlan_Province	Baghlan Province	1246225316	2024-09-17T17:38:15Z	1fe8bbae59db9068282581fe1c5ed9bbff1c2ddb2a421057631aa88e092d79a8
+difficult	131	https://en.wikipedia.org/wiki/Kushan_Empire	Kushan Empire	1245417046	2024-09-12T21:57:45Z	dfadb0ce489e8ed0fbda0f1f70470af05f182362654c7d79f45534e59abd11d1
+difficult	131	https://en.wikipedia.org/wiki/Bactrian_language	Bactrian language	1239778511	2024-08-11T13:50:08Z	fa49f4052d85126a9f64817feb8414cf2d5c4b80c5390fbc86604c1934ce43d6
+difficult	164	https://en.wikipedia.org/wiki/That%27s_What_Friends_Are_For	That's What Friends Are For	1238463394	2024-08-04T00:35:47Z	bca0496d2264a7de759af6d19e0d60f8a1fb3738598a3293577645891d95605e
+difficult	164	https://en.wikipedia.org/wiki/Dionne_Warwick	Dionne Warwick	1244796689	2024-09-09T07:10:34Z	52ec660a8c103762f4a44b35f5e8a72221528d3d61007e3be38934cfcf7fa506
+difficult	164	https://en.wikipedia.org/wiki/Elton_John	Elton John	1245621136	2024-09-14T02:28:25Z	1db4001fc6efc5da8e3fe23fbde6bf95fc9779e3eea50b7fe161fb3dd3181e13
+difficult	164	https://en.wikipedia.org/wiki/Stevie_Wonder	Stevie Wonder	1244808429	2024-09-09T09:16:54Z	b94dd12a55c2e49480242fe646624f152ba44a66911313df416820419103d637
+difficult	164	https://en.wikipedia.org/wiki/Gladys_Knight	Gladys Knight	1245340118	2024-09-12T13:12:36Z	4613ef0678647946970526a7c5508c81bf2e029c583cc60b6640237fc503dd06
+difficult	164	https://en.wikipedia.org/wiki/Georgia_(U.S._state)	Georgia (U.S. state)	1246309270	2024-09-18T04:38:46Z	3fc4dd3b1b0d53704d36169fe21ff38c4caf4e5c28db60d904d882525ae02788
+difficult	166	https://en.wikipedia.org/wiki/Vampire_Weekend	Vampire Weekend	1245093860	2024-09-11T00:06:08Z	bf7478dad89e49e153bbd78f19b448b1220d930a0672bfb1a27b1d0d2fc3d747
+difficult	166	https://en.wikipedia.org/wiki/Ezra_Koenig	Ezra Koenig	1240853970	2024-08-17T20:54:34Z	cef5de103ceb8bf756e6c1a872f6b04524232b39b5956aa66e3e05e92d82840e
+difficult	166	https://en.wikipedia.org/wiki/Chris_Baio	Chris Baio	1242133879	2024-08-25T05:42:02Z	f891ec7b57c8c55c1ab4da0a5138ede66dbe9d290a0998922153204bf42c1646
+difficult	166	https://en.wikipedia.org/wiki/Chris_Tomson	Chris Tomson	1231214221	2024-06-27T03:08:42Z	f6d535c2af61f2decddd7473a5392922af5ed0e870549b716b3452717f9e9292
+difficult	166	https://en.wikipedia.org/wiki/Astrological_sign	Astrological sign	1244102438	2024-09-05T01:43:29Z	da901c1954cca71070cc33ca967e3548d59aff14e225c24d8c582b89e9225bef
+difficult	169	https://en.wikipedia.org/wiki/Joe_Frans_(politician)	Joe Frans (politician)	1123635080	2022-11-24T20:41:18Z	0d3ab8e8f7821f2fc570edd4611ede60d2d4b465b82a94f19397793db5175f23
+difficult	169	https://en.wikipedia.org/wiki/Languages_of_Ghana	Languages of Ghana	1241585252	2024-08-22T01:06:51Z	6ab80a5ec7f32c2ac18cbbf43960dcf2646fb148c21c063907e21d0f77a4ac13
+difficult	169	https://en.wikipedia.org/wiki/Trans%E2%80%93West_African_Coastal_Highway	Trans–West African Coastal Highway	1235463572	2024-07-19T11:42:33Z	388d08af7776430a50057be69facf1d4f3704acf34d20bbefb635d6de51a3c79
+difficult	169	https://en.wikipedia.org/wiki/Kente_cloth#cite_note-CNN-2020-06-08-18	Kente cloth	1236997121	2024-07-27T15:58:09Z	a041290a9ef70c54bd0c2ca119a3df094292635c2bc37ba8796d543ea004cef2
+difficult	178	https://en.wikipedia.org/wiki/Scooby-Doo_(film)	Scooby-Doo (film)	1246395437	2024-09-18T18:00:33Z	f324745f3d215e310f08adb65b71ead04dc3e0bad6da51eafdf506de83591460
+difficult	178	https://en.wikipedia.org/wiki/Freddie_Prinze_Jr.	Freddie Prinze Jr.	1243877126	2024-09-03T21:55:38Z	dc6b9073ffcf7031ed2d3d55491ab458f26844e4e0bde357a67037200b045f9d
+difficult	178	https://en.wikipedia.org/wiki/This_Is_Your_Brain_on_Drugs	This Is Your Brain on Drugs	1244366227	2024-09-06T17:05:19Z	fdc930beeb74af6180646cf4fe37ed969415ba020ec4bc0746d6ac74d93f0b59
+difficult	178	https://en.wikipedia.org/wiki/Rachael_Leigh_Cook	Rachael Leigh Cook	1243183051	2024-08-31T00:32:12Z	5f1c8f281eb761ad7ee3404345ef2f863354fe02ecf68a14c4cc70fba61771d8
+difficult	178	https://en.wikipedia.org/wiki/She%27s_All_That	She's All That	1245769877	2024-09-15T00:20:09Z	5dfda834d3d5609f4f3ccee04160c6b3f72bed4cd1c8a7e93210c91c9ffc7003
+difficult	191	https://en.wikipedia.org/wiki/Chatsworth_House	Chatsworth House	1243947648	2024-09-04T07:25:01Z	9de5a81fc59415774ef5c0082a8843556a761a9a53c6be081f01c8ff40702206
+difficult	191	https://en.wikipedia.org/wiki/Thomas_Hobbes	Thomas Hobbes	1244073510	2024-09-04T22:14:33Z	051242c98c5bf7b9dc184977ae39da82428d133d00861075fa50b6eb20cff761
+difficult	191	https://en.wikipedia.org/wiki/Leviathan_(Hobbes_book)	Leviathan (Hobbes book)	1244896849	2024-09-09T20:42:27Z	6119ada2ef63fa595d8970c1f9661bca2a962a04c20758bb3d88618dbf6aea5d
+difficult	191	https://en.wikipedia.org/wiki/Abraham_Bosse	Abraham Bosse	1182836467	2023-10-31T17:35:01Z	6e3abc803365c2439c5953d52160bf6d4dfab3d788e7e396e8665e9dcc3a5a4c
+difficult	191	https://en.wikipedia.org/wiki/George_Talbot,_6th_Earl_of_Shrewsbury	George Talbot, 6th Earl of Shrewsbury	1246273817	2024-09-17T23:28:02Z	053728a15767b052f23eda5e03ccfd77c9a078e6fe3220fda56a6aa0814fc89c
+difficult	210	https://en.wikipedia.org/wiki/Women%27s_Tennis_Association	Women's Tennis Association	1236300899	2024-07-23T23:38:30Z	67ce1d31eff92e40c1a565015e2a3b0bff2565685738dac966f31deb289ef2be
+difficult	210	https://en.wikipedia.org/wiki/Iga_%C5%9Awi%C4%85tek	Iga Świątek	1245728185	2024-09-14T18:50:27Z	080f7ffd72ea39b44edf6bd2beeda613ad46804d67e839cd06bd16e342bf252e
+difficult	210	https://en.wikipedia.org/wiki/Aryna_Sabalenka	Aryna Sabalenka	1246014856	2024-09-16T12:00:56Z	7f5bb50e448584cfa5bcfd41da5e413c6bd2ff0c882a83ea7db29998ea49b651
+difficult	210	https://en.wikipedia.org/wiki/Coco_Gauff	Coco Gauff	1246418834	2024-09-18T20:52:57Z	ce459a405e2725c052701b88e42a9566e4697f9dbe721b0bbfc72f6a439f8945
+difficult	220	https://en.wikipedia.org/wiki/Deconstructing_Harry	Deconstructing Harry	1244509944	2024-09-07T15:05:46Z	739be62a2d1292113febcf171f9094f2898db295971c8bcfe8fbe5faa4dcfd22
+difficult	220	https://en.wikipedia.org/wiki/Margin_Call	Margin Call	1245890856	2024-09-15T18:39:55Z	82d8402eb52db227e28f9f6f61b9a2339f5dcbffa17cde61b915bb570aafb0e0
+difficult	220	https://en.wikipedia.org/wiki/Stanley_Tucci	Stanley Tucci	1243685983	2024-09-02T21:35:45Z	d42fa651368156d559ac73272380096b7da1b3a91d65b20f09e7ad7bfa17bb5a
+difficult	220	https://en.wikipedia.org/wiki/Demi_Moore	Demi Moore	1246155426	2024-09-17T07:12:02Z	dffeed2f2b729633204ec39eaee55bb70f190cae6a78a7e5303c08b5b4544719
+difficult	225	https://en.wikipedia.org/wiki/List_of_prime_ministers_of_the_United_Kingdom	List of prime ministers of the United Kingdom	1246101177	2024-09-16T22:05:45Z	89260f8226476a060e90a28415ccfc606525c63596657efd2e5e5175ce9df2e5
+difficult	225	https://en.wikipedia.org/wiki/Theresa_May	Theresa May	1246217227	2024-09-17T16:33:49Z	7d1f558d8688b3fcd9b0f1cafc2facb820aa6b3a7621a57622c0237978e73703
+difficult	225	https://en.wikipedia.org/wiki/Boris_Johnson	Boris Johnson	1246107084	2024-09-16T22:51:12Z	03a972124546ea6b594e3d1f30889d52bb21a513ee45273619dbc4db873f0dd1
+difficult	225	https://en.wikipedia.org/wiki/Liz_Truss	Liz Truss	1246377907	2024-09-18T15:52:57Z	eff0b4b79df7d0a676c57b160ddeb31ca31603fef0d5312c60aaa48be38a3b4c
+difficult	225	https://en.wikipedia.org/wiki/Rishi_Sunak	Rishi Sunak	1244573897	2024-09-07T22:06:07Z	afbe1b3c5d813655dadbf395003118e7c04fc3c41b164003f0537593958c5947
+difficult	225	https://en.wikipedia.org/wiki/List_of_Scottish_monarchs	List of Scottish monarchs	1245170069	2024-09-11T12:38:38Z	456b380b84fb91d662cb89b21bdd09440f0a337b36c1c833aebb3602436104e4
+difficult	259	https://en.wikipedia.org/wiki/Joan_Didion	Joan Didion	1246300446	2024-09-18T03:05:30Z	a724cb40933b0192929faea16c5d3eb7d9f46b8d6d1375f9ba222582fd0536ad
+difficult	259	https://en.wikipedia.org/wiki/Play_It_as_It_Lays	Play It as It Lays	1243038699	2024-08-30T04:24:08Z	27e5d5750ded132f4e78add27f69d0dbd42b07f477ddda962dcd869d4be52486
+difficult	259	https://en.wikipedia.org/wiki/Play_It_as_It_Lays_(film)	Play It as It Lays (film)	1235963596	2024-07-22T04:24:09Z	9b77c2598ccafcc51b84d8e86b1252f28f2e9fd6103e30cebf15c45778f4e806
+difficult	259	https://en.wikipedia.org/wiki/Frank_Perry	Frank Perry	1240378957	2024-08-15T02:48:24Z	9f4418b85fd17f5e5317d674e82939137702f0a01208b8e10fb23b80a117f2d2
+difficult	259	https://en.wikipedia.org/wiki/Katy_Perry	Katy Perry	1245325371	2024-09-12T10:35:44Z	eac78e45dfdbb77e3047ed23ef46ef20651963355c8112fa7b3edbfddbdee711
+difficult	259	https://en.wikipedia.org/wiki/List_of_awards_and_nominations_received_by_Katy_Perry#Awards_and_nominations	List of awards and nominations received by Katy Perry	1245260452	2024-09-11T23:38:46Z	e3c2ced318ec02cb41b7494cc7521c427ce6ae846d403fa9b770aee21b29e374
+difficult	276	https://en.wikipedia.org/wiki/Thrash_metal	Thrash metal	1244262924	2024-09-06T00:49:59Z	80f5d97bed191489e441bed8b7eec1e69e3e7d5b45d4cb3161e7711447bac03c
+difficult	276	https://en.wikipedia.org/wiki/Metallica	Metallica	1246025108	2024-09-16T13:38:59Z	ee6195c9416c3bb195bc829b5fffcdb39bc1c154c102e73405c8bd3e721e8b46
+difficult	276	https://en.wikipedia.org/wiki/Slayer	Slayer	1244823449	2024-09-09T12:02:32Z	ddf9debd4b3368b81a3335b3408868d95c654f7e4dcf735e63e03b11bac485e2
+difficult	276	https://en.wikipedia.org/wiki/Megadeth	Megadeth	1246081129	2024-09-16T19:51:26Z	1df1e7336c07bbe844c12f59f77dce2e553b969d04792a5b4e78e4dd6a2156f9
+difficult	276	https://en.wikipedia.org/wiki/Anthrax_(American_band)	Anthrax (American band)	1242113836	2024-08-25T02:16:51Z	ed9e6df7a7c38eaa898ee75fe3b0bb27d1cfc201e7994d2bdea7c63132aabeec
+difficult	276	https://en.wikipedia.org/wiki/Kill_%27Em_All	Kill 'Em All	1246011808	2024-09-16T11:35:44Z	d92589f75eac9015c51c7160063de3aa29253a56d1362bc989f4736dd702f1f2
+difficult	276	https://en.wikipedia.org/wiki/Show_No_Mercy	Show No Mercy	1244463759	2024-09-07T08:03:20Z	2f864c9c08c52d44a00dac4a63937cc86bacd3657284bbbe901a8daccc26b2a6
+difficult	286	https://en.wikipedia.org/wiki/Red_Square_Classic	Red Square Classic	1184895714	2023-11-13T08:26:18Z	b485fe089f3ff1d37c47b86862a77e0deb4c2f6a8d82034d26d984c31d63dfac
+difficult	286	https://en.wikipedia.org/wiki/Jo%C3%ABl_Retornaz	Joël Retornaz	1245426831	2024-09-12T22:59:52Z	8d8cec8a118021da7d694060bf0a3f0cec9ded1889b8972b13aec7620686054f
+difficult	286	https://en.wikipedia.org/wiki/Amos_Mosaner	Amos Mosaner	1236764090	2024-07-26T11:49:34Z	193434167f8891bf09f05ed16342b4d52fc5fd28792583785d244584cb487a12
+difficult	286	https://en.wikipedia.org/wiki/Sebastiano_Arman	Sebastiano Arman	1217704163	2024-04-07T11:09:21Z	c28b3336cd8d52e6cb7e638b0cecb512f7fc4f5332ce373e05187f23bbc2a3b5
+difficult	286	https://en.wikipedia.org/wiki/Simone_Gonin	Simone Gonin	1167208588	2023-07-26T10:51:02Z	21c5354a5289cd48f0d131b990bbf31d0ebb9ea81f9a7ec4ce0f26205c305513
+difficult	286	https://en.wikipedia.org/wiki/Flag_of_Switzerland	Flag of Switzerland	1244361005	2024-09-06T16:26:54Z	2741ee83639d9456b9bfec84af2a90e61c2d5c69bb6106b5ca21a825f15f89e7
+difficult	296	https://en.wikipedia.org/wiki/Michael_Jackson	Michael Jackson	1246312238	2024-09-18T05:16:27Z	237d0ef0ca66e92193ef60c86479ee802c19a0a6e73d1c8d4be9325ecc53852d
+difficult	296	https://en.wikipedia.org/wiki/Amy_Winehouse	Amy Winehouse	1246393118	2024-09-18T17:42:07Z	3311ba204336f95db98ed4bb6b1391e0e2aa29b2b7a168d70c7afbc236ed3713
+difficult	296	https://en.wikipedia.org/wiki/Paramore	Paramore	1246284254	2024-09-18T00:45:45Z	ad229747471744f81832f2c18387ca6e793c003e007393f8dd01f5852f0337b7
+difficult	296	https://en.wikipedia.org/wiki/Brand_New_Eyes	Brand New Eyes	1239550033	2024-08-10T00:11:59Z	fa51864835af6102c609d9454c5d95165b09eb0ff1ab5418b56a08320217724a
+difficult	311	https://en.wikipedia.org/wiki/Cleopatra	Cleopatra	1245718675	2024-09-14T17:43:36Z	ebc8c806e4299a91045b055ace9c166927aa19899086050db99b0af41857604c
+difficult	311	https://en.wikipedia.org/wiki/HMS_Asp	HMS Asp	1048871633	2021-10-08T13:25:48Z	c3ed240634948a4b6a8c10cc07833852219b731d6476b8462a20eb344ab82772
+difficult	311	https://en.wikipedia.org/wiki/French_brig_Serpent_(1807)	French brig Serpent (1807)	1166710071	2023-07-23T08:11:59Z	7b2dd2ce831c8fd27b9526f1ac424106fe410bf3221c4a76e86835f3910b6087
+difficult	311	https://en.wikipedia.org/wiki/1828_United_States_presidential_election	1828 United States presidential election	1244659198	2024-09-08T11:34:26Z	6bb7e2dafa4ade4e46dffac3625eba47e6d75fb59561b046dd9d7dd6f36dcab5
+difficult	351	https://en.wikipedia.org/wiki/Moon_landing	Moon landing	1245811192	2024-09-15T07:36:27Z	f46f3cee17826e570a75b2bd92531fa8c578c16dd1678f02ebc8ee01d0d0ab55
+difficult	351	https://en.wikipedia.org/wiki/Neil_Armstrong	Neil Armstrong	1245114880	2024-09-11T02:45:51Z	295f196770926bf129e4689ef7a2e4189024b4813dabe3b859ead0887e530010
+difficult	351	https://en.wikipedia.org/wiki/Grumman_F9F_Panther	Grumman F9F Panther	1244596501	2024-09-08T00:49:15Z	64a33110bf05f2ed0e9532a30337b2adee209584e84e5ed4206e39755bd32080
+difficult	351	https://en.wikipedia.org/wiki/John_Glenn	John Glenn	1245104617	2024-09-11T01:23:37Z	1fa20f310c89dd7242ed4469396ab08d673ab5a9b973f75072e656e9cc78c9f0
+difficult	413	https://en.wikipedia.org/wiki/Assault_of_Nancy_Kerrigan	Assault of Nancy Kerrigan	1240346278	2024-08-14T22:48:51Z	f951e047017d304b56c6f6ad1d5817b12e299c01f4929a6933a2b3e6c0deed29
+difficult	413	https://en.wikipedia.org/wiki/Awake_(Dream_Theater_album)	Awake (Dream Theater album)	1237626920	2024-07-30T18:28:34Z	c97a455fd1af63ee991b3b35e1e18711d0a80e733a19cfeff00fcc03e17deecc
+difficult	413	https://en.wikipedia.org/wiki/Inside_Out_(Fates_Warning_album)	Inside Out (Fates Warning album)	1214788720	2024-03-21T04:40:57Z	52997a435a598fa0a20a762b52279465451bfec72a4cf153a52b4664d8b63410
+difficult	413	https://en.wikipedia.org/wiki/Promised_Land_(Queensrÿche_album)	Promised Land (Queensrÿche album)	1244892914	2024-09-09T20:16:45Z	0f8b281c9b1483d42bbf223e3a42ad85463e1ed22e691df3585b72fee2681f8d
+difficult	413	https://en.wikipedia.org/wiki/Dreamspace	Dreamspace	1231534941	2024-06-28T20:43:33Z	f5b22230d008f7e435d3d50b4f3fcd6082113fc7a1d0c0a0e2022fdfd580ec6b
+difficult	417	https://en.wikipedia.org/wiki/%22Weird_Al%22_Yankovic	"""Weird Al"" Yankovic"	1245583433	2024-09-13T21:08:14Z	ff875028649fb6e6c93ded858de8fdc31cf2eddb8058a3db4ca40eb300fa09a9
+difficult	417	https://en.wikipedia.org/wiki/Even_Worse	Even Worse	1244540810	2024-09-07T18:31:30Z	f8af6480ed3468784c3697104c41a28ea0aa9dd18644c8adc1b5e322c7c9f4c4
+difficult	417	https://en.wikipedia.org/wiki/Tiffany_Darwish	Tiffany Darwish	1244552291	2024-09-07T19:57:25Z	48d8772ab1b06be2e27f08e6040fc25c689318e401fdacd5aa0b20e9b891c385
+difficult	417	https://en.wikipedia.org/wiki/The_Color_of_Silence	The Color of Silence	1245122876	2024-09-11T04:02:55Z	e1f33433ed36b3984fb87209bf18e4a5bae2732c250285cf0d3ffa5087bda988
+difficult	429	https://en.wikipedia.org/wiki/Dennis_Hopper	Dennis Hopper	1245887117	2024-09-15T18:15:32Z	1acca1756e71a5b56ec3b11c7cbdd055c19dae5bb17dfff2c3300c59de2442b0
+difficult	429	https://en.wikipedia.org/wiki/Jason_Statham	Jason Statham	1246374564	2024-09-18T15:29:27Z	9636baf2270c746116f002adbc01593268cbc8770c82c5255f8052b4725c6b43
+difficult	429	https://en.wikipedia.org/wiki/13_(2010_film)	13 (2010 film)	1235967701	2024-07-22T04:59:33Z	c2ff5c18f4b8365d69a72c91926a04efdc71eeb28f12bd466e35016bdfb2fdab
+difficult	429	https://en.wikipedia.org/wiki/The_Expendables_(2010_film)	The Expendables (2010 film)	1241579797	2024-08-22T00:19:22Z	f4dc7acd824eaa074d7fc5c07b54ebd54881a0f1c31986b6dc63b804464b58bc
+difficult	431	https://en.wikipedia.org/wiki/John_of_Lancaster,_Duke_of_Bedford	John of Lancaster, Duke of Bedford	1243499569	2024-09-01T20:39:49Z	7dc8df3c66b4ce61a1bbd6170cce0285c45b8e83f0c503f420c22b23ed191892
+difficult	431	https://en.wikipedia.org/wiki/Fritz_Koenig	Fritz Koenig	1245128590	2024-09-11T05:02:17Z	0afe523d71ecfc5186953fce83e47e03c66da2d3c7f297d2b77a1c6253e68b44
+difficult	431	https://en.wikipedia.org/wiki/Edith_Windsor	Edith Windsor	1246071979	2024-09-16T18:39:48Z	74a107a2ba3270c179bce4fee3f7f147ddb4b914cbd294a49ad8a8d66bb2a906
+difficult	431	https://en.wikipedia.org/wiki/Ulf_Merbold	Ulf Merbold	1241264794	2024-08-20T08:03:15Z	e9f907762bea32f5d648b51901aa8cd1d694dc0db8954536384ae10389dcc432
+difficult	440	https://en.wikipedia.org/wiki/Pulitzer_Prize_for_Fiction#Repeat_winners	Pulitzer Prize for Fiction	1246078432	2024-09-16T19:29:09Z	a6f93f5bcab717e9a304a793c94a64ef575e179cf852f583b0439fb3f3d1fe2e
+difficult	440	https://en.wikipedia.org/wiki/For_Whom_the_Bell_Tolls#Pulitzer_Prize_snub	For Whom the Bell Tolls	1244906976	2024-09-09T21:44:57Z	1a871a544271a04bcb4d7d254ec57496b06778567a7f2d04910432e9c04fa377
+difficult	440	https://en.wikipedia.org/wiki/The_Old_Man_and_the_Sea#Reception_and_legacy	The Old Man and the Sea	1238185657	2024-08-02T15:20:31Z	c7e8c04622930d20e9f8dc2a13b45631910e1596b232c6b43bc5d3d4df254bb3
+difficult	440	https://en.wikipedia.org/wiki/Ernest_Hemingway_bibliography	Ernest Hemingway bibliography	1234881086	2024-07-16T16:29:42Z	df031779a3bd50a06afe517bc168f8109445ef4a4309c794082873b68e8e2836
+difficult	496	https://en.wikipedia.org/wiki/Northern_California#Cities	Northern California	1240798706	2024-08-17T14:01:41Z	608979b11e4a1df29a1f7fc2e376c3bdc09142012dc1a8d66c981b0af49440cd
+difficult	496	https://en.wikipedia.org/wiki/San_Jose,_California	San Jose, California	1246141136	2024-09-17T04:17:03Z	37c129c836307fe8f6ac4b40bf565fd08237c4d5f7e530139a694378f01ea3a4
+difficult	496	https://en.wikipedia.org/wiki/National_Register_of_Historic_Places	National Register of Historic Places	1245596988	2024-09-13T23:09:24Z	015166a7a242d1a649e47d634e87209eb2271471c126a26f85aaef2e8caffecc
+difficult	496	https://en.wikipedia.org/wiki/Winchester_Mystery_House	Winchester Mystery House	1244088079	2024-09-04T23:56:09Z	722ab0325e9b134cace5bb46610164489e5c9c47cbd5faadcc0cb5f75fcfab3d
+difficult	499	https://en.wikipedia.org/wiki/African-American_presidents_of_the_United_States_in_popular_culture	African-American presidents of the United States in popular culture	1240276667	2024-08-14T14:36:59Z	c43bc9fe5885b18c2a48a4b72e6b0c3527360c455fcdf92e3cb9d2af49a766b6
+difficult	499	https://en.wikipedia.org/wiki/Barack_Obama	Barack Obama	1246440023	2024-09-18T23:41:36Z	a354063a9320e18d361e64aac8f8494596e9a3894ae4c334b7bb5022ccdae362
+difficult	499	https://en.wikipedia.org/wiki/Stephenie_Meyer	Stephenie Meyer	1246280270	2024-09-18T00:12:26Z	34dbb0012c83a5ced0dbdb2fa4eb3ff2c2ab6b0210a589bcc495ecbf96e37d5f
+difficult	499	https://en.wikipedia.org/wiki/Breaking_Dawn	Breaking Dawn	1243731212	2024-09-03T03:07:52Z	6c66db90b3badad4c31bdf3cc6fa29a93666ff58b39fa6b31d994fef48e170aa
+difficult	526	https://en.wikipedia.org/wiki/Being_and_Time	Being and Time	1242447029	2024-08-26T21:04:45Z	b57b0fc3a84ae384d4f69d1cef07b8b681ea9b5373163930dae2b3e47b3909c7
+difficult	526	https://en.wikipedia.org/wiki/1964_Nobel_Prize_in_Literature	1964 Nobel Prize in Literature	1237743020	2024-07-31T07:49:21Z	47b7a79c11600f87a831e5ceb2cc6e2a4dff04f69413f0b8db52c4b6919e9650
+difficult	526	https://en.wikipedia.org/wiki/Four-minute_mile	Four-minute mile	1244578272	2024-09-07T22:35:30Z	654a611725dcc4440b6897f9688c4998b2a900b47c1509791fcf1602c2bc52f4
+difficult	526	https://en.wikipedia.org/wiki/Roger_Bannister	Roger Bannister	1240902725	2024-08-18T04:06:38Z	5e247533c5660bf166c17a29a32d657eb36cbf2aaf91faf5f3d0c92785f064d9
+difficult	558	https://en.wikipedia.org/wiki/The_Dragonfly_Sea	The Dragonfly Sea	1240983166	2024-08-18T17:05:53Z	8914ff0febb3690b2eca55c676769a3fbb8792c834baef2d9fd7ab31b51a18f1
+difficult	558	https://en.wikipedia.org/wiki/Alfred_A._Knopf	Alfred A. Knopf	1245031426	2024-09-10T16:25:31Z	486a0ddcbe33897670dfc68a2ea9bee12326f7b32754dc902401557ebaa50b29
+difficult	558	https://en.wikipedia.org/wiki/Alfred_A._Knopf_Sr.	Alfred A. Knopf Sr.	1237264363	2024-07-28T23:13:25Z	2d6e263363ddf490729056f285cc40a0d7a00cd6f0929ad9d27c7fb287c32fbd
+difficult	558	https://en.wikipedia.org/wiki/Columbia_University	Columbia University	1245662155	2024-09-14T10:45:18Z	f427be48007f109c745be4e764b6ec5396b3d5be56878991bed4a834b953cd38
+difficult	602	https://en.wikipedia.org/wiki/Aerith_Gainsborough	Aerith Gainsborough	1241358621	2024-08-20T18:39:50Z	fbb237e316a5ae1878ebe9b13549f345d2d9db128affac05bd355c47dbcf4736
+difficult	602	https://en.wikipedia.org/wiki/Final_Fantasy_VII	Final Fantasy VII	1245558178	2024-09-13T17:55:00Z	aa520b4cc8ff6d8e43bf90bd02821ebd773eb9418d373fb74ea9331b024958ed
+difficult	602	https://en.wikipedia.org/wiki/Barret_Wallace	Barret Wallace	1242330703	2024-08-26T08:10:20Z	824de4bbbbb5e59aa46e95888e45c8022f3a8c122cfc279dd5f7e40423075ebc
+difficult	602	https://en.wikipedia.org/wiki/Tifa_Lockhart	Tifa Lockhart	1245479171	2024-09-13T06:56:54Z	dcbfac7d267f44b0b4aed792d5740cb0230f312a67b086824a6e6dcd5c66abe1
+difficult	612	https://en.wikipedia.org/wiki/Selatan	Selatan	1160539166	2023-06-17T04:28:26Z	ef6dad7cd723ec9e87c501eb38a1c7a661424b46761f4bcd66db1d9101783578
+difficult	612	https://en.wikipedia.org/wiki/South_Sulawesi	South Sulawesi	1237100057	2024-07-28T04:14:04Z	d76193825ce0efd5f06ca85dc521d6d92dd3d9f93fd130812ac8e18f1cc982a6
+difficult	612	https://en.wikipedia.org/wiki/Selayar_Islands	Selayar Islands	1219216021	2024-04-16T12:14:43Z	6d7cccbe476d9146865e7343ffb4c206419c6917511820a0a18d5b566c1ad16d
+difficult	612	https://en.wikipedia.org/wiki/Makassarese_language	Makassarese language	1245279967	2024-09-12T02:17:27Z	57a4a82678090f228f36611eeee38b6fd357df051e82fc7985954cabcd1642e5
+difficult	623	https://en.wikipedia.org/wiki/List_of_oldest_fathers	List of oldest fathers	1242814936	2024-08-28T22:26:28Z	ceba56c80e8cac99e9685fd5d1e781f4bac9a6390887d5cb7e196fc0f0f13b4e
+difficult	623	https://en.wikipedia.org/wiki/Ramjit_Raghav	Ramjit Raghav	1160345556	2023-06-15T22:23:13Z	24ddceece52b1e3626bdd02b1ca4dbb9c8ac26239c3b2acddccc7cdbd9eec4fe
+difficult	623	https://en.wikipedia.org/wiki/Chris_Benoit#Death	Chris Benoit	1244572440	2024-09-07T21:57:00Z	5db4220c755f25bc7d97a643a670ed857cb1f2a1cbf756668dd07d6908c92f32
+difficult	623	https://en.wikipedia.org/wiki/Professional_wrestling#Occupational_hazards	Professional wrestling	1245763074	2024-09-14T23:12:31Z	27356110df15cdb603e12b558764a594082f9b1466d3d243ce7e2c21fde56b2b
+difficult	679	https://en.wikipedia.org/wiki/Mayor_Max_II	Mayor Max II	1244832466	2024-09-09T13:25:27Z	c4d0ef0b62e403298f0e6b12fa3cddefd30ebcf98ca2dc116c6986aa3a8e0532
+difficult	679	https://en.wikipedia.org/wiki/Golden_Retriever#Health	Golden Retriever	1243332700	2024-08-31T21:52:12Z	be578d87b047a91be471d8bf37e0c571cfeeb407ee7be44392bb2f1b6c0de88c
+difficult	679	https://en.wikipedia.org/wiki/Hemangiosarcoma#Treatments	Hemangiosarcoma	1245891883	2024-09-15T18:48:00Z	d456103a8839aefadb74960efa804a736a5091372811bde7e1985340efe557cd
+difficult	679	https://en.wikipedia.org/wiki/Chemotherapy#History	Chemotherapy	1240664188	2024-08-16T16:49:08Z	e416867cbc19f4680cc427aa3bc378767aa237b57c36f57ecffe4c1bc66b6636
+difficult	679	https://en.wikipedia.org/wiki/Mustard_gas	Mustard gas	1245881563	2024-09-15T17:45:46Z	c5c359c628d422dc9b57e26227081d775297083d267bed3c38bf4e7e3bc3c1cd
+difficult	696	https://en.wikipedia.org/wiki/Friends	Friends	1244821558	2024-09-09T11:41:24Z	40ff7c4e6d2c249abc7e3ae38839d0c9d0c3a2adf51096359140ac29fd750662
+difficult	696	https://en.wikipedia.org/wiki/Jennifer_Aniston	Jennifer Aniston	1246346092	2024-09-18T11:39:29Z	719143a7edab91009b0307913dac14904e51484d2a0156c4e7748f7c37ac6da0
+difficult	696	https://en.wikipedia.org/wiki/Courteney_Cox	Courteney Cox	1246362106	2024-09-18T14:05:11Z	4e338b70803c58c0b519ded1f98f20d6c8124a1bd2ee3529bc24dabbfe6ec3f7
+difficult	696	https://en.wikipedia.org/wiki/Lisa_Kudrow	Lisa Kudrow	1246364150	2024-09-18T14:20:10Z	5bd67006c8578393b546a7178ee8e4d40e0f895df66a3b68ee4019f2f648a410
+difficult	696	https://en.wikipedia.org/wiki/Matt_LeBlanc	Matt LeBlanc	1246348471	2024-09-18T12:03:20Z	04f136944b56f25c0a018d789f8be89a20703e1e8279c7f2833566d3b3a7b6e2
+difficult	696	https://en.wikipedia.org/wiki/Matthew_Perry	Matthew Perry	1246405599	2024-09-18T19:18:16Z	d749b5196f104c9ac5a9407a9031aff4aa0728320ae572c1bdf0a31c967aff1b
+difficult	696	https://en.wikipedia.org/wiki/David_Schwimmer	David Schwimmer	1246353164	2024-09-18T12:44:51Z	7dd64e368c0c2fe61ba520a7ea8882d3f93b86274b2674dd877bd3a026eb00c3
+difficult	733	https://en.wikipedia.org/wiki/Billboard_Year-End_Hot_100_singles_of_1985#:~:text=Article,11	Billboard Year-End Hot 100 singles of 1985	1238483401	2024-08-04T03:26:46Z	c547417079e1c78cc68b0d99d41bcc5ffd363ce20eaa462302ec090a9fe5b521
+difficult	733	https://en.wikipedia.org/wiki/Wham!	Wham!	1241984505	2024-08-24T09:44:40Z	b787ba0d96d114239812841d5202318220d135f3eb920fccdc70cc80e975ee3d
+difficult	733	https://en.wikipedia.org/wiki/I_Want_to_Know_What_Love_Is	I Want to Know What Love Is	1245441601	2024-09-13T00:50:04Z	b9c8537ce1a7d85b77db6544cc9ff9d89f27cb5c57874ab651c880557d658a6d
+difficult	733	https://en.wikipedia.org/wiki/Out_of_Touch	Out of Touch	1244839146	2024-09-09T14:19:57Z	0b2da4abbfb3c5d11fe9f1926df6f014eb649e558b2bf9bf0831ada912b9bbf2
+difficult	733	https://en.wikipedia.org/wiki/Everybody_Wants_to_Rule_the_World	Everybody Wants to Rule the World	1246283190	2024-09-18T00:36:40Z	dbba790856160128a72fd54603618f8dc201b894e195a0eb55175f775dc7c215
+difficult	770	https://en.wikipedia.org/wiki/Donahoe,_Texas	Donahoe, Texas	1239155086	2024-08-07T16:53:21Z	75ad5dc6b5587312f163c8631e321ad2ae0f155ed54ebf0a0b328dd8d9f49410
+difficult	770	https://en.wikipedia.org/wiki/Bartlett_Independent_School_District	Bartlett Independent School District	1177361363	2023-09-27T08:51:49Z	8e8c5e3d31ce18c932db59803cc25f1191e66e8a4e77fb398f663dfc8bf55605
+difficult	770	https://en.wikipedia.org/wiki/Bulldog	Bulldog	1245097902	2024-09-11T00:33:14Z	bdcabef8c153b29f72d17dab88d170d1c40afd6ba057fc68c253a954c76a8e74
+difficult	770	https://en.wikipedia.org/wiki/England	England	1246271780	2024-09-17T23:13:24Z	75cd5e0a431dfe8f4f5d6490b8fd93d04124e1f6fd675a8a30902c31019a69e6
+difficult	792	https://en.wikipedia.org/wiki/Queens_of_the_Stone_Age	Queens of the Stone Age	1245117935	2024-09-11T03:14:55Z	ccf97788ecf6bf26c7f346997e51b0f9a6b21c2f529371a423dc3f5dfb2e3f55
+difficult	792	https://en.wikipedia.org/wiki/Them_Crooked_Vultures	Them Crooked Vultures	1245240090	2024-09-11T21:02:43Z	7b47227a9adb2279d919cb2acaf63ee1589f4678f5786cbefceb019a9de94987
+difficult	792	https://en.wikipedia.org/wiki/Kyuss	Kyuss	1234167813	2024-07-12T23:03:19Z	2b1c612f0104372b6ce97996485d62dc85fa5c6f1ff22f58ffb1893a336f3c95
+difficult	792	https://en.wikipedia.org/wiki/Homme	Homme	1150046777	2023-04-16T01:32:02Z	9f8aeda9a76c6d03a9cd558e459dfa0291c5f80aa0014082834a2edb5dd3c722
+difficult	792	https://en.wikipedia.org/wiki/Screaming_Trees	Screaming Trees	1241222549	2024-08-20T01:02:28Z	5232b167f6fc39564e5b0f3f5440cd7199950316774edc5e402bc4ecb5519d01
+simple	138	https://en.wikipedia.org/wiki/Schenectady_Blue_Jays	Schenectady Blue Jays	1229827413	2024-06-18T22:24:09Z	9323916ed719a7b93d0b8d42d8ab803b9cf7e8ed10335138267d99ed9008ef16
+simple	138	https://en.wikipedia.org/wiki/Skeeter_Newsome	Skeeter Newsome	1233832641	2024-07-11T03:41:17Z	d4c15f7d81ceca14bf66c03e11cc289068e5c05cf450aa016b9bec45398d0dbe
+simple	418	https://en.wikipedia.org/wiki/World_Anti-Slavery_Convention	World Anti-Slavery Convention	1226427023	2024-05-30T15:33:34Z	abba9bb131af51cc34083db48cb1be9db37cdc8ecca36d66596724d96013891f
+simple	418	https://en.wikipedia.org/wiki/Benjamin_Haydon	Benjamin Robert Haydon	1244083013	2024-09-04T23:23:47Z	5b1a99292e9b90aaccb9e8db99210d77e61dd160a45d1270019ec92399bbab68
+simple	493	https://en.wikipedia.org/wiki/Wedding_dress_of_Meghan_Markle	Wedding dress of Meghan Markle	1212785340	2024-03-09T15:46:04Z	42559ebfa437a3bc33ae4d746e9c5d04413e01c3d6bc54f18993bd677a84234c
+simple	493	https://en.wikipedia.org/wiki/Sophora_microphylla	Sophora microphylla	1180998577	2023-10-20T05:47:15Z	7b1475bd2701ecd7140445026b8a6bfe503f9b86c851c97994067f9dd5fd03b8
+simple	509	https://en.wikipedia.org/wiki/Maritsa_Iztok_Complex	Maritsa Iztok Complex	1183668818	2023-11-05T20:07:33Z	2c8385effb72f0d0f239cd8ae114080fd8908428b8bb4fcf3f1c2ec5cde6c7b8
+simple	509	https://en.wikipedia.org/wiki/Bulgaria	Bulgaria	1243461162	2024-09-01T16:13:21Z	05d438b3fe7f07377c9e995886b72a3988c376be9786567f45ca15c362f12f05
+simple	518	https://en.wikipedia.org/wiki/Orlando_Magic	Orlando Magic	1244653462	2024-09-08T10:30:15Z	867be026fbdac218d0d3b8c00b8ac863d033614a7bf3526ed9286f1fba61a4f0
+simple	518	https://en.wikipedia.org/wiki/2009_swine_flu_pandemic	2009 swine flu pandemic	1243725734	2024-09-03T02:19:05Z	eeb4503cc108cac2bd21852cfb3303957ed0e064aa46f386d9173ff5e58a263d
+simple	525	https://en.wikipedia.org/wiki/Fred_Rogers	Fred Rogers	1246378757	2024-09-18T15:58:52Z	4add107f904e0f8e9f1a33726f88a9369d50d1f7ce2cad6896fb0d41d6ba5b8a
+simple	525	https://en.wikipedia.org/wiki/Latrobe,_Pennsylvania	Latrobe, Pennsylvania	1238800103	2024-08-05T18:58:26Z	c6d173e3251826d7e446d08ae4830d8794cebdf91f3381652b01b14b6b4944f9
+simple	681	https://en.wikipedia.org/wiki/Maastricht_Treaty	Maastricht Treaty	1240218788	2024-08-14T05:20:36Z	9ccbcdc42fbc90d40ef5be0fe8759ca5d23ece902d5ea92c11c76c484ad0d684
+simple	681	https://en.wikipedia.org/wiki/Netherlands	Netherlands	1246355844	2024-09-18T13:08:55Z	8362023da7b067e8c1ad0ac794b5f5451092efcce255c6c4c2c3f7e03c3eb4e1
+simple	713	https://en.wikipedia.org/wiki/Cardi_B	Cardi B	1246410613	2024-09-18T19:53:04Z	16f3310692ac69160da5fa9bc07a1ad4c0529d821e956ae91158152fbf08cf3d
+simple	713	https://en.wikipedia.org/wiki/Tupac_Shakur	Tupac Shakur	1246159880	2024-09-17T08:08:44Z	3087f80c0799174817e4f005c69d5c0458b97c41351a478e11cdd64780e152e2
+simple	778	https://en.wikipedia.org/wiki/The_Song_(2014_film)	The Song (2014 film)	1154711696	2023-05-14T05:34:11Z	7566273ebb8ff016f141f3e73dd8b15316e2e33d9ead8fc6437efd6af7122bd3
+simple	778	https://en.wikipedia.org/wiki/Anthem_Lights	Anthem Lights	1237742157	2024-07-31T07:42:07Z	a3408da09d74ca7d97ddc8f2ac0e740e3dcbb91783b689703b80aa18b1805d96
+simple	813	https://en.wikipedia.org/wiki/Dyatlov_Pass_incident	Dyatlov Pass incident	1244191745	2024-09-05T15:51:15Z	312b2e12d9452616a3556585af99a7b324eeb572ee17e2533adb49f6ff5e1320
+simple	813	https://en.wikipedia.org/wiki/Devil%27s_Pass	Devil's Pass	1245883370	2024-09-15T17:55:10Z	81abfcaf5973333d15c7d3a3cdd32ee0b4bfba14befdc9497e542312cdf6ec26

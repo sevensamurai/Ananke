@@ -166,6 +166,32 @@ public class ToolDispatchTests
         Parameters = [],
         Execute = (_, _) => throw exception
     };
+
+    [TestCase("""{"card":{"n":"1","exp":"2"},"amount":10}""", """{ "amount": 10, "card": { "exp": "2", "n": "1" } }""")]
+    [TestCase("""{"tags":["a","b"]}""", """{"tags": [ "a", "b" ]}""")]
+    [TestCase("""{"name":"A"}""", """{"name":"A"}""")]
+    public void CallKey_TheSameArgumentsWrittenOtherwise_ReadTheSame(string first, string second)
+    {
+        ToolDispatch.CallKey(new AgentToolCall("c1", "pay", first))
+            .ShouldBe(ToolDispatch.CallKey(new AgentToolCall("c2", "pay", second)));
+    }
+
+    [Test]
+    public void CallKey_AStringWithALoneSurrogate_StillReadsAKey()
+    {
+        var key = Should.NotThrow(() => ToolDispatch.CallKey(new AgentToolCall("c1", "pay", """{"q":{"r":"\ud800"}}""")));
+
+        key.ShouldStartWith("pay\n");
+    }
+
+    [TestCase("""{"card":{"n":"1"}}""", """{"card":{"n":"2"}}""")]
+    [TestCase("""{"tags":["a","b"]}""", """{"tags":["b","a"]}""")]
+    [TestCase("""{"n":"1"}""", """{"n":1}""")]
+    public void CallKey_OtherArguments_ReadOtherwise(string first, string second)
+    {
+        ToolDispatch.CallKey(new AgentToolCall("c1", "pay", first))
+            .ShouldNotBe(ToolDispatch.CallKey(new AgentToolCall("c2", "pay", second)));
+    }
 }
 
 /// <summary>

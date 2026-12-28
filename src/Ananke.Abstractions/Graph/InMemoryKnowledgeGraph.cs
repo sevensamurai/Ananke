@@ -7,8 +7,14 @@ namespace Ananke.Abstractions.Graph;
 /// Thread-safe, in-memory implementation of <see cref="IKnowledgeGraph"/>.
 /// Suitable for tests and single-process workloads; replace with a persistent
 /// backend by implementing <see cref="IKnowledgeGraph"/> for the target store.
+/// A relation is stored, matched and returned upper-cased with its spaces as underscores, as Memgraph stores a
+/// relationship type, so relations that differ only in case are one relation. A relation Memgraph refuses (one that,
+/// so normalised, is not a letter followed by letters, digits and underscores) is refused here too, with an
+/// <see cref="ArgumentException"/>.
 /// </summary>
-public sealed class InMemoryKnowledgeGraph : IKnowledgeGraph
+#pragma warning disable ANNKEEXP005 // implements the experimental node listing
+public sealed class InMemoryKnowledgeGraph : IListableKnowledgeGraph
+#pragma warning restore ANNKEEXP005
 {
     private readonly ConcurrentDictionary<string, GraphNode> _nodes = new();
 
@@ -26,6 +32,7 @@ public sealed class InMemoryKnowledgeGraph : IKnowledgeGraph
     /// <inheritdoc/>
     public Task UpsertNodeAsync(GraphNode node, CancellationToken ct = default)
     {
+        RefuseReservedProperties(node.Properties, GraphNode.ReservedPropertyNames, nameof(node));
         _nodes[node.Id] = node;
         return Task.CompletedTask;
     }
@@ -33,6 +40,8 @@ public sealed class InMemoryKnowledgeGraph : IKnowledgeGraph
     /// <inheritdoc/>
     public Task UpsertEdgeAsync(GraphEdge edge, CancellationToken ct = default)
     {
+        RefuseReservedProperties(edge.Properties, GraphEdge.ReservedPropertyNames, nameof(edge));
+        edge = edge with { Relation = NormalizeRelation(edge.Relation) };
         var key = EdgeKey(edge.FromId, edge.ToId, edge.Relation);
 
         lock (_edgeLock)
@@ -72,6 +81,7 @@ public sealed class InMemoryKnowledgeGraph : IKnowledgeGraph
         CancellationToken ct = default)
     {
         List<GraphEdge> results = [];
+        relation = relation is null ? null : NormalizeRelation(relation);
 
         if (_outEdges.TryGetValue(nodeId, out var outList))
         {
@@ -87,8 +97,9 @@ public sealed class InMemoryKnowledgeGraph : IKnowledgeGraph
         {
             lock (inList)
             {
+                // A self-loop is in both lists; the outgoing pass above already returned it.
                 foreach (var e in inList)
-                    if (relation is null || e.Relation == relation)
+                    if (e.FromId != nodeId && (relation is null || e.Relation == relation))
                         results.Add(e);
             }
         }
@@ -113,13 +124,32 @@ public sealed class InMemoryKnowledgeGraph : IKnowledgeGraph
     public Task<int> EdgeCountAsync(CancellationToken ct = default) =>
         Task.FromResult(_edgeIndex.Count);
 
-    /// <summary>
-    /// Returns all node IDs currently held in this instance.
-    /// Used by scorers that need to enumerate the full node set.
-    /// </summary>
-    public IEnumerable<string> AllNodeIds => _nodes.Keys;
+    /// <inheritdoc/>
+    public Task<IReadOnlyList<GraphNode>> ListNodesAsync(CancellationToken ct = default) =>
+        Task.FromResult<IReadOnlyList<GraphNode>>([.. _nodes.Values.OrderBy(n => n.Id, StringComparer.Ordinal)]);
 
     // ── helpers ─────────────────────────────────────────────────────────────
+
+    private static string NormalizeRelation(string relation)
+    {
+        var label = relation.ToUpperInvariant().Replace(' ', '_');
+        if (label.Length == 0 || label[0] is < 'A' or > 'Z' || !label.All(c => c is (>= 'A' and <= 'Z') or (>= '0' and <= '9') or '_'))
+            throw new ArgumentException(
+                $"Relation '{relation}' normalises to '{label}', which Memgraph refuses as a relationship type. " +
+                "Only letters, digits, and underscores are permitted, starting with a letter.",
+                nameof(relation));
+        return label;
+    }
+
+    private static void RefuseReservedProperties(
+        IReadOnlyDictionary<string, string> properties, IReadOnlySet<string> reserved, string paramName)
+    {
+        var key = properties.Keys.FirstOrDefault(reserved.Contains);
+        if (key is not null)
+            throw new ArgumentException(
+                $"Property '{key}' is reserved for the graph's own field of that name and cannot be set in Properties.",
+                paramName);
+    }
 
     private static string EdgeKey(string from, string to, string relation) =>
         $"{from}\0{to}\0{relation}";

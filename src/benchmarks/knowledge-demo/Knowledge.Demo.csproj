@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- A console app over the knowledge benchmarks' MuSiQue pool: a typed question answered by a fixed workflow over
+       search, tags and the paragraphs that share them, each job printed as it runs. Built with the solution, never
+       packed. It reads and writes the harness's .data/. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Ananke.Benchmarks.Knowledge.Demo</RootNamespace>
+    <NoWarn>$(NoWarn);ANNKEEXP004</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\knowledge\Knowledge.Bench.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Knowledge.Bench.Tests" />
+  </ItemGroup>
+
+</Project>

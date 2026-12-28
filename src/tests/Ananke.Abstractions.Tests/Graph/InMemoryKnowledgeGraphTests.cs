@@ -157,4 +157,17 @@ public sealed class InMemoryKnowledgeGraphTests
             Provenance = provenance,
             Weight = weight,
         };
+
+    [Test]
+    public async Task ListNodesAsync_NodesUpserted_ReturnsEachOnceOrderedById()
+    {
+        var graph = new InMemoryKnowledgeGraph();
+        await graph.UpsertNodeAsync(new GraphNode { Id = "b", Kind = "tag" });
+        await graph.UpsertNodeAsync(new GraphNode { Id = "a", Kind = "tag" });
+        await graph.UpsertNodeAsync(new GraphNode { Id = "b", Kind = "entry" });
+
+        var nodes = await graph.ListNodesAsync();
+
+        nodes.Select(n => (n.Id, n.Kind)).ShouldBe([("a", "tag"), ("b", "entry")]);
+    }
 }

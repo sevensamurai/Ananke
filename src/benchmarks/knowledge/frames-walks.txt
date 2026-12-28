@@ -1,0 +1,128 @@
+question: 1
+walk: Father of Asahd
+bit: Father of Asahd | studio album
+to: DJ Khaled
+bit: DJ Khaled | Dr. Phillips High School
+to: Dr. Phillips High School
+bit: Mark Ruiz | Dr. Phillips High School
+to: Mark Ruiz
+bit: Mark Ruiz | 2000 Olympic
+bit: Mark Ruiz | 2004 Olympic
+
+question: 3
+walk: G40
+bit: G postcode area | Bridgeton
+to: Bridgeton
+bit: Bridgeton, Glasgow | G40
+bit: Bridgeton railway station | serves
+walk: G40
+bit: G postcode area | Dalmarnock
+to: Dalmarnock
+bit: Dalmarnock | G40
+bit: Dalmarnock | serves
+walk: G40
+bit: G postcode area | Calton
+to: Calton
+bit: Calton, Glasgow | G40
+
+question: 15
+walk: Aryna Sabalenka
+bit: Women's Tennis Association | ranked
+bit: Aryna Sabalenka | father of
+to: Sergey
+bit: Aryna Sabalenka | ice hockey
+walk: Iga Świątek
+bit: Women's Tennis Association | ranked
+bit: Iga Świątek | daughter of
+to: Tomasz Świątek
+bit: Iga Świątek | rower
+walk: Coco Gauff
+bit: Women's Tennis Association | ranked
+bit: Coco Gauff | daughter of
+to: Corey Gauff
+bit: Coco Gauff | basketball
+
+question: 25
+walk: Even Worse
+bit: Even Worse | fifth studio album
+bit: Even Worse | track 5
+to: Tiffany
+bit: Tiffany Darwish | The Color of Silence
+to: The Color of Silence
+bit: The Color of Silence | track 5
+
+question: 31
+walk: Being and Time
+bit: Being and Time | written by
+to: Martin Heidegger
+walk: 1964 Nobel Prize in Literature
+bit: 1964 Nobel Prize in Literature | awarded
+to: Jean-Paul Sartre
+walk: Four-minute mile
+bit: Four-minute mile | first four-minute mile
+to: Roger Bannister
+bit: Roger Bannister | sub-4-minute mile
+name: Sir Roger Gilbert Bannister
+
+question: 32
+walk: The Dragonfly Sea
+bit: The Dragonfly Sea | published by
+to: Knopf Publishers
+bit: Alfred A. Knopf | founded by
+to: Alfred A. Knopf Sr.
+bit: Alfred A. Knopf Sr. | Columbia University
+to: Columbia University
+bit: Columbia University | King's College
+
+question: 37
+walk: Friends
+bit: Friends | starring
+to: Jennifer Aniston
+bit: Jennifer Aniston | music video
+walk: Friends
+bit: Friends | starring
+to: Courteney Cox
+bit: Courteney Cox | music video
+walk: Friends
+bit: Friends | starring
+to: Matt LeBlanc
+bit: Matt LeBlanc | music video
+
+question: 39
+walk: Donahoe, Texas
+bit: Donahoe, Texas | Bartlett Independent School District
+to: Bartlett Independent School District
+bit: Bartlett Independent School District | colors
+bit: Bartlett Independent School District | mascot
+walk: Bulldog
+bit: Bulldog | origin in England
+to: England
+
+question: 41
+walk: Schenectady Blue Jays
+bit: Schenectady Blue Jays | managed by Skeeter Newsome
+to: Skeeter Newsome
+bit: Skeeter Newsome | Philadelphia Athletics
+bit: Skeeter Newsome | Boston Red Sox
+bit: Skeeter Newsome | Philadelphia Phillies
+
+question: 42
+walk: The Anti-Slavery Society Convention, 1840
+bit: World Anti-Slavery Convention | painted
+to: Benjamin Robert Haydon
+bit: Benjamin Robert Haydon | Mock Election
+
+question: 43
+walk: New Zealand
+bit: Wedding dress of Meghan Markle | kowhai
+to: kowhai
+bit: Sophora microphylla | yellow
+
+question: 49
+walk: The Song (2014 film)
+bit: The Song (2014 film) | starring
+to: Alan Powell
+bit: Anthem Lights | 2007
+bit: The Song (2014 film) | co-founder
+to: Anthem Lights
+bit: Anthem Lights | Yellow Cavalier

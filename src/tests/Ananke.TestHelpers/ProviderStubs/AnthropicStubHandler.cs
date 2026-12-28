@@ -16,9 +16,8 @@ public sealed class AnthropicStubHandler : ScriptedProviderHandler
         if (!streaming && FirstToolName(body) is { } tool)
             return (ToolUse(tool), "application/json");
 
-        // Anthropic has no response_format; the adapter fuses the schema into the system prompt.
-        // A real Claude reading that instruction answers with JSON, so the stub does too.
-        var content = Mentions(body, "respond with valid JSON")
+        // A request that carries an output format is answered with JSON, as the service would.
+        var content = Mentions(body, "\"type\":\"json_schema\"")
             ? StructuredJson
             : ReplyText;
 

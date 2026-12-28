@@ -108,10 +108,39 @@ public sealed class DegreeCentralityScorerTests
     }
 
     [Test]
+    public async Task ScoreAsync_SelfLoop_CountsOnce()
+    {
+        // d has one edge in (b -> d); a self-loop d -> d makes its degree 2, not 3.
+        await _graph.UpsertEdgeAsync(new GraphEdge
+        {
+            FromId = "d",
+            ToId = "d",
+            Relation = "co_occurs",
+            Provenance = EdgeProvenance.Inferred,
+        });
+
+        var scores = await _scorer.ScoreAsync(_graph);
+
+        scores["d"].ShouldBe(2f / 3f, tolerance: 1e-6f);
+        scores["b"].ShouldBe(1f, tolerance: 1e-6f);
+    }
+
+    [Test]
     public async Task ScoreAsync_EmptyGraph_ReturnsEmptyDictionary()
     {
         var empty = new InMemoryKnowledgeGraph();
         var scores = await _scorer.ScoreAsync(empty);
         scores.ShouldBeEmpty();
+    }
+
+    [Test]
+    public async Task ScoreAsync_GraphThatDoesNotListItsNodes_ThrowsNotSupported()
+    {
+        var graph = new UnlistedKnowledgeGraph();
+        await graph.UpsertNodeAsync(new GraphNode { Id = "a", Kind = "tag" });
+
+        var thrown = await Should.ThrowAsync<NotSupportedException>(() => _scorer.ScoreAsync(graph));
+
+        thrown.Message.ShouldContain(nameof(UnlistedKnowledgeGraph));
     }
 }

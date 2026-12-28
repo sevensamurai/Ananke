@@ -534,11 +534,13 @@ discrimination exists for **framework observability**, not for the model.
 - **Unknown tools** are answered with a non-retryable `ToolResult.Fatal`
   automatically, whatever their arguments — `AgentJob`, `TextAgentJob`,
   `StreamingChatWorkflow` and `AgentRouter` handle this for you.
-- **A non-retryable result is final for the turn.** Within a turn, `AgentJob`,
-  `TextAgentJob` and `StreamingChatWorkflow` don't run again a tool that returned
-  `ToolResult.Fatal`: a repeat call is answered "Not executed: this tool returned
-  a permanent error earlier in this turn." and the other tools stay offered.
-  `AgentRouter` asks for its choice with no tools after one.
+- **A non-retryable result is final for that call in the turn.** Within a turn,
+  `AgentJob`, `TextAgentJob` and `StreamingChatWorkflow` don't run again a call
+  that returned `ToolResult.Fatal` (the same tool with the same arguments): a
+  repeat is answered "Not executed: this tool returned a permanent error earlier
+  in this turn." A call to that tool with other arguments runs, and the other
+  tools stay offered. A later call to an unknown tool is answered that way
+  whatever its arguments. `AgentRouter` asks for its choice with no tools after one.
 
 ### Tips for effective tool descriptions
 

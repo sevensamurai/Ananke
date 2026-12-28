@@ -11,6 +11,8 @@ namespace Ananke.Qdrant.Tests.Containers;
 [TestFixture]
 public class QdrantChunkIdTests
 {
+    private const string Text = "Written before the id was kept";
+
     private static QdrantKnowledgeStore NewStore(string collection) =>
         new(QdrantServer.Require(), new InMemoryEmbedder(), collection, vectorSize: 64);
 
@@ -38,23 +40,53 @@ public class QdrantChunkIdTests
     [Test]
     public async Task SearchAndList_APointWithoutTheIdInItsPayload_ReturnItWithItsPointId()
     {
-        var collection = QdrantServer.NewCollection("legacy");
-        var store = NewStore(collection);
-        await store.UpsertAsync([]);
-        var pointId = Guid.NewGuid().ToString("D");
-        const string text = "Written before the id was kept";
-        await QdrantServer.Require().UpsertAsync(collection, [new PointStruct
-        {
-            Id = new PointId { Uuid = pointId },
-            Vectors = (await new InMemoryEmbedder().EmbedAsync(text)).ToArray(),
-            Payload = { ["_text"] = text, ["source"] = "old.md" },
-        }]);
+        var (store, pointId) = await NewStoreWithPointWithoutIdAsync("legacy");
 
-        var found = await store.SearchAsync(text, new SearchOptions { Mode = SearchMode.Dense });
+        var found = await store.SearchAsync(Text, new SearchOptions { Mode = SearchMode.Dense });
         found.Select(c => c.Id).ShouldBe([pointId]);
-        found[0].Text.ShouldBe(text);
+        found[0].Text.ShouldBe(Text);
 
         var listed = await store.ListAsync(new KnowledgeFilter { ["source"] = "old.md" });
         listed.Select(c => c.Id).ShouldBe([pointId]);
+    }
+
+    [Test]
+    public async Task UpdateMetadata_APointWithoutTheIdInItsPayload_ChangesThatPoint()
+    {
+        var (store, pointId) = await NewStoreWithPointWithoutIdAsync("legacy-update");
+        var listed = (await store.ListAsync(new KnowledgeFilter { ["source"] = "old.md" })).ShouldHaveSingleItem();
+
+        await store.UpdateMetadataAsync(listed, new Dictionary<string, string> { ["source"] = "old.md", ["mark"] = "seen" });
+
+        var updated = (await store.ListAsync(new KnowledgeFilter { ["mark"] = "seen" })).ShouldHaveSingleItem();
+        updated.Id.ShouldBe(pointId);
+        updated.Text.ShouldBe(listed.Text);
+        (await store.ListAsync(new KnowledgeFilter { ["source"] = "old.md" })).Count.ShouldBe(1);
+    }
+
+    [Test]
+    public async Task Delete_AnIdFilterOfAPointWithoutTheIdInItsPayload_RemovesIt()
+    {
+        var (store, pointId) = await NewStoreWithPointWithoutIdAsync("legacy-delete");
+
+        await store.DeleteAsync(new KnowledgeFilter { ["id"] = pointId });
+
+        (await store.ListAsync(new KnowledgeFilter { ["source"] = "old.md" })).ShouldBeEmpty();
+    }
+
+    /// <summary>A store whose collection holds one point with <c>_text</c> and <c>source</c> but no <c>_id</c>.</summary>
+    private static async Task<(QdrantKnowledgeStore Store, string PointId)> NewStoreWithPointWithoutIdAsync(string prefix)
+    {
+        var collection = QdrantServer.NewCollection(prefix);
+        var store = NewStore(collection);
+        await store.UpsertAsync([]).ConfigureAwait(false);
+        var pointId = Guid.NewGuid().ToString("D");
+        await QdrantServer.Require().UpsertAsync(collection, [new PointStruct
+        {
+            Id = new PointId { Uuid = pointId },
+            Vectors = (await new InMemoryEmbedder().EmbedAsync(Text).ConfigureAwait(false)).ToArray(),
+            Payload = { ["_text"] = Text, ["source"] = "old.md" },
+        }]).ConfigureAwait(false);
+        return (store, pointId);
     }
 }

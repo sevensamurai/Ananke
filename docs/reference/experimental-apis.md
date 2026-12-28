@@ -12,7 +12,8 @@ Each experimental surface has its own id, so suppressing one does not suppress a
 | `ANNKEEXP001` | The plan tier | 0.9.1 |
 | `ANNKEEXP002` | `OpenAIChatAgentModel.Create` with a credential | 0.9.1 |
 | `ANNKEEXP003` | Fields of an endpoint's own: `OpenAIChatAgentModel.WithRequestFields`, `AgentRequest.RequestFields` | 0.9.1 |
-| `ANNKEEXP004` | The document knowledge base's additions: so far `OnnxEmbeddingModel`, `OnnxEmbeddingOptions`, `OnnxPooling`, `PostgresKnowledgeStore`, `PostgresKnowledgeCatalog`, `PostgresKnowledgeOptions`, `PostgresIterativeScan`, `SpendingLimit`, `DocumentHeaderOptions`, `DocumentHeaders`, `DocumentProcessor.Headers`, `DocumentProcessor.Records`, `CompositeDocumentRecords`, `DatedRecordExtractor<TRecord>`, `DatedRecordWriter<TRecord>`, `DatedRecordReader<TRecord>`, `DocumentLinks`, `DocumentProcessor.LinkPatterns`, `DocumentProcessor.DropSections`, `DocumentProcessor.CleanText`, `DocumentProcessor.Hyperlinks`, `HyperlinkOptions`, `LinkedDocumentReader`, `LinkedDocument`, `IListableKnowledgeStore`, `IKnowledgeStoreDecorator`, `KnowledgeDateOrder`, `DatedRecordTools`, `KnowledgeCatalogTools.CreateLinks`, `SearchResultLimits`, `SupersededResults`, `KnowledgeFilter.AnyOf` | 0.9.1 |
+| `ANNKEEXP004` | The document knowledge base's additions: so far `OnnxEmbeddingModel`, `OnnxEmbeddingOptions`, `OnnxPooling`, `PostgresKnowledgeStore`, `PostgresKnowledgeCatalog`, `PostgresKnowledgeOptions`, `PostgresIterativeScan`, `SpendingLimit`, `DocumentHeaderOptions`, `DocumentHeaders`, `DocumentProcessor.Headers`, `DocumentProcessor.Records`, `CompositeDocumentRecords`, `DatedRecordExtractor<TRecord>`, `DatedRecordWriter<TRecord>`, `DatedRecordReader<TRecord>`, `DocumentLinks`, `DocumentProcessor.LinkPatterns`, `DocumentProcessor.DropSections`, `DocumentProcessor.CleanText`, `DocumentProcessor.Hyperlinks`, `HyperlinkOptions`, `LinkedDocumentReader`, `LinkedDocument`, `IListableKnowledgeStore`, `IKnowledgeStoreDecorator`, `KnowledgeDateOrder`, `DatedRecordTools`, `KnowledgeCatalogTools.CreateLinks`, `SearchResultLimits`, `SupersededResults`, `KnowledgeFilter.AnyOf`, `IEntityReader`, `ModelEntityReader`, `EntityIndex`, `EntitySearch` | 0.9.1 |
+| `ANNKEEXP005` | Listing a knowledge graph's nodes: `IListableKnowledgeGraph` | 0.9.6 |
 
 ## ANNKEEXP001 — the plan tier
 
@@ -91,10 +92,13 @@ Suppressing is a statement that you accept the surface may change. Read the rele
 `DocumentProcessor.Headers`, `IDocumentRecords`, `CompositeDocumentRecords`, `DocumentProcessor.Records`, `DocumentLinks`, `DocumentProcessor.LinkPatterns`,
 `DocumentProcessor.DropSections`, `DocumentProcessor.CleanText`, `DocumentProcessor.Hyperlinks`, `HyperlinkOptions`,
 `LinkedDocumentReader`, `LinkedDocument`, `IListableKnowledgeStore`, `IKnowledgeStoreDecorator`, `KnowledgeDateOrder`, `SearchResultLimits`,
-`SupersededResults`, `CatalogAwareKnowledgeStore.SupersededResults` and `KnowledgeFilter.AnyOf`; in
+`SupersededResults`, `CatalogAwareKnowledgeStore.SupersededResults`, `KnowledgeFilter.AnyOf`, and the entity readers
+`IEntityReader`, `EntityPassage`, `Entity`, `TextEntities`, `ModelEntityReader` and `ModelEntityReaderOptions`, and
+`EntityIndex`, `MentionedEntity` and `AliasPassResult`; in
 `Ananke.Orchestration`,
 `DatedRecordExtractor<TRecord>`, `DatedRecordOptions<TRecord>`, `RecordExtractionException`, `DatedRecordWriter<TRecord>`,
-`DatedRecordReader<TRecord>`, `DatedRecord<TRecord>`, `DatedRecordTools` and `KnowledgeCatalogTools.CreateLinks`. The
+`DatedRecordReader<TRecord>`, `DatedRecord<TRecord>`, `DatedRecordTools`, `KnowledgeCatalogTools.CreateLinks`, and
+`EntitySearch`, `EntitySearchOptions`, `EntitySearchResult`, `EntitySearchStep` and `EntitySearchStop`. The
 knowledge base's other additions take the same id as they ship.
 
 **Why.** They are new, and they are being shaped by the first product that uses them. Their options and defaults may
@@ -103,3 +107,16 @@ change before 1.0.
 **What is not covered.** `EmbeddingModelIdentity` and `IEmbeddingModel.Identity`, which are settled,
 `CatalogEntry.EffectiveAt`, `CatalogEntry.Replaces`, `MarkdownExtractor`'s front matter, and the search
 modes of `InMemoryKnowledgeStore`, which are existing behaviour.
+
+## ANNKEEXP005 — listing a knowledge graph's nodes
+
+**What it covers:** `IListableKnowledgeGraph` in `Ananke.Abstractions.Graph`, an `IKnowledgeGraph` that lists every
+node it holds (`ListNodesAsync`). `InMemoryKnowledgeGraph` and `MemgraphKnowledgeGraph` implement it.
+`DegreeCentralityScorer`, `PageRankCentralityScorer` and `KnowledgeReportExporter` score or export a graph that
+implements it, and throw `NotSupportedException` for one that doesn't.
+
+**Why.** It is new, and kept apart from `IKnowledgeGraph` so that other implementations keep compiling. Its shape may
+change before 1.0.
+
+**What is not covered.** Using the scorers, the exporter or the two graphs reports nothing; only naming the interface
+does, as a graph of your own that implements it.

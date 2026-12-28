@@ -198,7 +198,7 @@ public class ColonyGraphBuilderTests
 
         var edges = await graph.NeighborsAsync("cell:alpha");
         edges.Select(e => e.Relation).Distinct()
-            .ShouldBe(["serves", "uses", "descended_from", "routed_to"], ignoreOrder: true);
+            .ShouldBe(["SERVES", "USES", "DESCENDED_FROM", "ROUTED_TO"], ignoreOrder: true);
         edges.ShouldAllBe(e => e.ObservedAt == now);
     }
 

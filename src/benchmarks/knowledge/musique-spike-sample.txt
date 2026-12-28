@@ -1,0 +1,46 @@
+# The tag and search spike's 40 questions, drawn once from musique-sample.txt's 300 by how Hybrid search ranked their
+# supporting paragraphs in the published retrieval run (results-musique-retrieval-queries.json, in memory): failing,
+# a supporting paragraph outside the top 20; passing, every one in it. One random.Random(20261212), the groups in this
+# order, each drawn from its sorted ids: failing 11 2-hop, 10 3-hop, 9 4-hop, then passing 6 2-hop, 3 3-hop, 1 4-hop.
+# python3 -c "import json, random; h = [r for r in json.load(open('results-musique-retrieval-queries.json')) if r['mode'] == 'Hybrid']; rng = random.Random(20261212); print('\\n'.join(i for fail, ns in ((True, (11, 10, 9)), (False, (6, 3, 1))) for hop, n in zip(('2hop', '3hop', '4hop'), ns) for i in rng.sample(sorted(r['id'] for r in h if (None in r['supporting_ranks']) == fail and r['id'][:4] == hop), n)))"
+# Seed 20261212. The first 30 are the failing questions, the last 10 the passing ones.
+2hop__58939_213732
+2hop__611538_152907
+2hop__596188_297986
+2hop__286621_84856
+2hop__358582_189042
+2hop__83785_461854
+2hop__130668_126089
+2hop__157498_127908
+2hop__2299_1783
+2hop__384238_74735
+2hop__697790_864352
+3hop1__51933_40769_64047
+3hop1__315504_629431_124169
+3hop1__857_846_7794
+3hop2__304722_602987_63959
+3hop1__540585_568433_47686
+3hop2__304722_203717_63959
+3hop1__469478_15840_36002
+3hop1__390673_228453_86925
+3hop1__671542_651917_47686
+3hop1__145924_131905_41948
+4hop1__93601_46196_497223_15840
+4hop1__842143_153080_159767_81096
+4hop2__160585_14670_8987_8529
+4hop3__323121_88460_30152_20999
+4hop1__9002_698949_157828_239539
+4hop3__771862_466199_695123_72134
+4hop2__9988_158985_70784_61381
+4hop1__39871_314549_131976_44528
+4hop1__56635_49925_13759_736921
+2hop__50432_56873
+2hop__822113_91104
+2hop__1667_40502
+2hop__16581_16569
+2hop__817096_15463
+2hop__278022_71701
+3hop1__140786_2053_5289
+3hop1__423001_503371_21711
+3hop1__545624_2053_52946
+4hop2__9988_158985_70784_79935

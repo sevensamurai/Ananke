@@ -4,7 +4,6 @@ using Ananke.Abstractions.Agents;
 using Ananke.Orchestration.Agents;
 using Ananke.Orchestration.Agents.Routing;
 using Ananke.Orchestration.Knowledge;
-using Ananke.Orchestration.OpenAI;
 
 namespace Ananke.Benchmarks.Knowledge;
 
@@ -17,20 +16,9 @@ namespace Ananke.Benchmarks.Knowledge;
 /// </summary>
 internal static partial class Qa
 {
-    /// <summary>The environment variable that names the OpenRouter model; the Cognee script reads the same one.</summary>
-    public const string ModelVariable = "KNOWLEDGE_MODEL";
-
-    private const string DefaultModel = "openai/gpt-6-luna";
     private const int Parallel = 4;
 
-    /// <summary>The environment variable that names a reasoning effort to send; unset, none is sent. The Cognee script
-    /// reads the same one.</summary>
-    public const string EffortVariable = "KNOWLEDGE_REASONING_EFFORT";
-
-    /// <summary>The environment variable that holds the OpenRouter key; the key is never printed or saved.</summary>
-    public const string KeyVariable = "OPENROUTER_API_KEY";
-
-    private const string Prefix =
+    internal const string Prefix =
         "Below is a question followed by some context from different sources. Please answer the question based on the " +
         "context. The answer to the question is a word or entity. If the provided information is insufficient to answer " +
         "the question, respond 'Insufficient Information'. Answer directly without explanation.";
@@ -69,16 +57,18 @@ internal static partial class Qa
     }
 
     /// <summary>A run's rows (null for an item never reached) and what it spent.</summary>
-    internal sealed record Asked(JsonObject?[] Rows, SpendingLimit Limit, string Model, string? Effort)
+    internal sealed record Asked(JsonObject?[] Rows, SpendingLimit Limit, ModelRole Role)
     {
         /// <summary>The rows with an answer.</summary>
         public List<JsonObject> Answered => [.. Rows.OfType<JsonObject>().Where(r => r.ContainsKey("answer"))];
 
-        /// <summary>Adds the model, the calls, the spend and every row to a run's results.</summary>
+        /// <summary>Adds the model, its provider and endpoint, the calls, the spend and every row to a run's results.</summary>
         public void Describe(JsonObject result)
         {
-            result["model"] = Model;
-            result["reasoning_effort"] = Effort;
+            result["model"] = Role.Model;
+            result["reasoning_effort"] = Role.Effort;
+            result["provider"] = Role.Provider;
+            result["endpoint"] = Role.EndpointShown;
             result["asked"] = Rows.Length;
             result["failed"] = Rows.Count(r => r is not null && r.ContainsKey("error"));
             result["not_asked"] = Rows.Count(r => r is null || r.ContainsKey("stopped"));
@@ -94,21 +84,47 @@ internal static partial class Qa
     /// Asks the model about every item, a few at once, every call spending from one limit of <paramref name="maxCost"/>
     /// USD. <paramref name="identity"/> gives the row kept for an item whose call failed or was never made.
     /// </summary>
-    internal static async Task<Asked> AskAllAsync<T>(
-        IReadOnlyList<T> items, decimal maxCost, Func<T, JsonObject> identity, Func<IAgentModel, T, Task<JsonObject>> answer, CancellationToken ct)
-    {
-        var key = Environment.GetEnvironmentVariable(KeyVariable);
-        if (string.IsNullOrWhiteSpace(key))
-            throw new InvalidOperationException($"the model is called through OpenRouter with the key in {KeyVariable}, which is not set");
-        // A call OpenRouter reports no cost for is priced at the default model's list rates.
-        var limit = new SpendingLimit(maxCost: maxCost, maxCappedReplies: 5, fallbackRates: ModelCostRates.PerMillion(0.10m, 0.50m));
-        var modelId = Environment.GetEnvironmentVariable(ModelVariable) is { Length: > 0 } named ? named : DefaultModel;
-        var effort = Environment.GetEnvironmentVariable(EffortVariable) is { Length: > 0 } namedEffort ? namedEffort : null;
-        var model = OpenRouter(key, modelId, effort, limit);
+    internal static Task<Asked> AskAllAsync<T>(
+        IReadOnlyList<T> items, decimal maxCost, Func<T, JsonObject> identity, Func<IAgentModel, T, Task<JsonObject>> answer, CancellationToken ct) =>
+        AskAllAsync(items, Limit(maxCost), Parallel, identity, answer, ct);
 
+    /// <summary>A spending limit of <paramref name="maxCost"/> USD; a call whose provider reports no cost (Anthropic, most
+    /// OpenAI-compatible endpoints) is priced at the list rates of <see cref="ListCost"/>.</summary>
+    internal static SpendingLimit Limit(decimal maxCost) =>
+        new(maxCost: maxCost, maxCappedReplies: 5, fallbackRates: FallbackRates);
+
+    /// <summary>0.10 and 0.50 USD per million input and output tokens, the list rates of the default model and of
+    /// claude-haiku-5-5 for a prompt of up to <see cref="LongPromptTokens"/>.</summary>
+    internal static readonly ModelCostRates FallbackRates = ModelCostRates.PerMillion(0.10m, 0.50m);
+
+    /// <summary>The input tokens past which claude-haiku-5-5 prices a whole call at <see cref="LongPromptRates"/>.</summary>
+    internal const int LongPromptTokens = 100_000;
+
+    /// <summary>0.50 and 2.50 USD per million input and output tokens, claude-haiku-5-5's list rates for a longer prompt.</summary>
+    internal static readonly ModelCostRates LongPromptRates = ModelCostRates.PerMillion(0.50m, 2.50m);
+
+    /// <summary>A call's cost at the list rates: <see cref="FallbackRates"/>, or <see cref="LongPromptRates"/> for the whole
+    /// call when its input is over <see cref="LongPromptTokens"/>.</summary>
+    internal static decimal ListCost(TokenUsage usage) =>
+        (usage.InputTokens > LongPromptTokens ? LongPromptRates : FallbackRates).EstimateCost(usage);
+
+    /// <summary>As above, spending from <paramref name="limit"/>, which several runs can share, <paramref name="parallel"/>
+    /// calls at once.</summary>
+    internal static async Task<Asked> AskAllAsync<T>(
+        IReadOnlyList<T> items, SpendingLimit limit, int parallel, Func<T, JsonObject> identity, Func<IAgentModel, T, Task<JsonObject>> answer, CancellationToken ct)
+    {
+        var role = ModelRole.Read(ModelRole.Answering);
+        return new(await AskAllAsync(items, role.Create(limit), parallel, identity, answer, ct), limit, role);
+    }
+
+    /// <summary>As above, asking <paramref name="model"/>, which refuses calls by its own spending limit; the rows
+    /// alone.</summary>
+    internal static async Task<JsonObject?[]> AskAllAsync<T>(
+        IReadOnlyList<T> items, IAgentModel model, int parallel, Func<T, JsonObject> identity, Func<IAgentModel, T, Task<JsonObject>> answer, CancellationToken ct)
+    {
         var rows = new JsonObject?[items.Count];
         var stopped = false;
-        using var gate = new SemaphoreSlim(Parallel);
+        using var gate = new SemaphoreSlim(parallel);
         await Task.WhenAll(items.Select(async (item, i) =>
         {
             await gate.WaitAsync(ct);
@@ -130,33 +146,14 @@ internal static partial class Qa
             {
                 rows[i] = identity(item);
                 rows[i]!["error"] = e.GetType().Name;
+                rows[i]!["error_message"] = e.Message.Length > 300 ? e.Message[..300] : e.Message;
             }
             finally
             {
                 gate.Release();
             }
         }));
-        return new Asked(rows, limit, modelId, effort);
-    }
-
-    private static IAgentModel OpenRouter(string key, string modelId, string? effort, SpendingLimit limit)
-    {
-#pragma warning disable ANNKEEXP003
-        return OpenAIChatAgentModel.Create(key, modelId, new Uri("https://openrouter.ai/api/v1"))
-            .WithRequestFields(RequestFields(effort))
-            .WithSpendingLimit(limit)
-            .WithCallTimeout(TimeSpan.FromMinutes(2), attempts: 1);
-#pragma warning restore ANNKEEXP003
-    }
-
-    // No temperature, output limit or provider preference is sent: the model's own defaults and OpenRouter's own
-    // routing, as Cognee leaves them.
-    private static Dictionary<string, JsonNode> RequestFields(string? effort)
-    {
-        var fields = new Dictionary<string, JsonNode> { ["usage"] = new JsonObject { ["include"] = true } };
-        if (effort is not null)
-            fields["reasoning"] = new JsonObject { ["effort"] = effort };
-        return fields;
+        return rows;
     }
 
     private static async Task<JsonObject> AnswerAsync(BenchIndex index, IAgentModel model, Query query, Settings settings, CancellationToken ct)

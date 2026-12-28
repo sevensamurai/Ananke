@@ -29,9 +29,11 @@ PageRank.
 |---|---|
 | Typed nodes and edges with provenance (`Extracted / Inferred / Ambiguous`) | `GraphNode`, `GraphEdge`, `EdgeProvenance` |
 | Upsert semantics: weight `max`; provenance only promotes | `IKnowledgeGraph` contract |
+| Relations upper-cased, spaces as underscores, as Memgraph stores them; reserved property names refused | `InMemoryKnowledgeGraph`, `GraphNode.ReservedPropertyNames`, `GraphEdge.ReservedPropertyNames` |
 | k-hop BFS expansion with node budget | `IKnowledgeGraph.ExpandAsync` |
 | Neighbour traversal (in + out edges, optional relation filter) | `IKnowledgeGraph.NeighborsAsync` |
 | Default in-memory backend | `InMemoryKnowledgeGraph` |
+| Listing every node (experimental, `ANNKEEXP005`) | `IListableKnowledgeGraph` |
 | Degree centrality | `DegreeCentralityScorer` |
 | Iterative PageRank | `PageRankCentralityScorer` |
 | Community detection interface (no default implementation in v1) | `ICommunityDetector` |
@@ -71,5 +73,6 @@ var nodes = await graph.ExpandAsync(["tag:cause/gc-pause"], hops: 2, maxNodes: 5
 ## How to extend
 
 Implement `IKnowledgeGraph` for a Neo4j, Kùzu, or Qdrant-payload-edges backend.
-Everything else — builders, analytics, exporters — stays unchanged because they depend
-only on the interface.
+Builders and expansion depend only on that interface. `DegreeCentralityScorer`,
+`PageRankCentralityScorer` and `KnowledgeReportExporter` need every node of the graph: implement
+`IListableKnowledgeGraph` as well, or they throw `NotSupportedException`.

@@ -2,6 +2,7 @@ using System.Diagnostics.Metrics;
 using Ananke.Abstractions.Agents;
 using Ananke.Abstractions.Tools;
 using Ananke.Orchestration.Agents;
+using Ananke.Orchestration.Tests.Fakes;
 using Ananke.Orchestration.Tools;
 using Shouldly;
 
@@ -112,6 +113,33 @@ public class HallucinationDetectionTests
         await agent.ExecuteAsync("go");
 
         captured.ShouldBeEmpty();
+    }
+
+    [Test]
+    public async Task AgentJob_AnUnknownTool_IsNotReportedAgainWithOtherArguments_AndTheOtherToolsStayUsable()
+    {
+        var events = new List<HallucinatedToolCallEvent>();
+        var looked = 0;
+        var kit = new ToolKit("k")
+            .AddTool("look", "Look.", () => { looked++; return ToolResult.Ok("seen"); })
+            .WithHallucinationObserver(new CapturingHallucinationObserver(events));
+        var model = new ScriptedAgentModel(
+            ScriptedAgentModel.Call("c1", "ghost", """{"a":1}"""),
+            new AgentResponse { ToolCalls = [new AgentToolCall("c2", "ghost", """{"a":2}"""), new AgentToolCall("c3", "look", "{}")] },
+            ScriptedAgentModel.Say("done"));
+
+        var result = await AgentJobFactory.Create<string>("caller", model)
+            .WithPrompt(s => s)
+            .WithTools(kit)
+            .MapResult((_, text) => text)
+            .Build()
+            .ExecuteAsync("go").WaitAsync(TimeSpan.FromSeconds(10));
+
+        result.ShouldBe("done");
+        events.ShouldHaveSingleItem();
+        looked.ShouldBe(1);
+        model.Requests[2].Messages.ShouldContain(m =>
+            m.ToolCallId == "c2" && m.Content == "Not executed: this tool returned a permanent error earlier in this turn.");
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────────
